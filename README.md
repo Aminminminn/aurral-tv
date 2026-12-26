@@ -66,23 +66,27 @@ Aurral TV plays your Aurral Library, flows and playlists on the TV, all from the
 
 ## Installing
 
-You need a Google TV or Android TV running Android 7.0 or later, and an Aurral server that offers app API version 2. The app isn't in the Play Store, so you sideload it from:
+You need a Google TV or Android TV running Android 7.0 or later, and an Aurral server that offers app API version 2. The app isn't in the Play Store, so you sideload it.
+
+### Downloader code: `4049513`
+
+**With the Downloader app** (no computer needed):
+
+1. On the TV, open **Settings → System → About** and press **OK** on **Android TV OS build** seven times to turn on Developer options.
+2. Install **Downloader** by AFTVnews from the Play Store, open it, enter **4049513** and press **Go**. A page opens, then the download starts by itself after a few seconds. The code always gets the latest release.
+3. When the TV says Downloader can't install apps, choose **Settings**, turn **Downloader** on and go back. (On some TVs: **Settings → Apps → Security & restrictions → Unknown sources**.)
+4. Install, then open **Aurral TV**. To pin it, hold **OK** on it and choose **Add to favorites**.
+
+If the code doesn't work, enter the full link instead:
 
 ```
 https://github.com/hjman65/Aurral-Google-TV/releases/latest/download/aurral-tv.apk
 ```
 
-**With the Downloader app** (no computer needed):
-
-1. On the TV, open **Settings → System → About** and press **OK** on **Android TV OS build** seven times to turn on Developer options.
-2. Install **Downloader** by AFTVnews from the Play Store, open it, enter the link above and press **Go**.
-3. When the TV says Downloader can't install apps, choose **Settings**, turn **Downloader** on and go back. (On some TVs: **Settings → Apps → Security & restrictions → Unknown sources**.)
-4. Install, then open **Aurral TV**. To pin it, hold **OK** on it and choose **Add to favorites**.
-
 <details>
 <summary><b>From a computer, with adb</b></summary>
 
-Turn on **USB debugging** or **Network debugging** in **Settings → System → Developer options**, then:
+Turn on **USB debugging** or **Network debugging** in **Settings → System → Developer options**, [download the APK](https://github.com/hjman65/Aurral-Google-TV/releases/latest/download/aurral-tv.apk), then:
 
 ```sh
 adb connect <tv-ip>:5555
