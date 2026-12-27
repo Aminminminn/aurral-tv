@@ -1,8 +1,11 @@
 package com.aurral.tv.ui.screens
 
 import com.aurral.tv.ui.components.TitleTop
+import com.aurral.tv.ui.components.startAtPrimary
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
@@ -74,6 +77,13 @@ fun HomeScreen() {
     val waitedLong by produceState(false) { delay(2_500); value = true }
     val startKnown = waitedLong || (!savedQueue.loading && player.connected)
     val played = query("albums/played") { api -> api.library("albums", pageSize = 24, sort = "played", direction = "asc").albums }
+    val plays by app.playsTaken.collectAsState()
+    val playsShown = remember { intArrayOf(plays) }
+    LaunchedEffect(plays) {
+        if (plays == playsShown[0]) return@LaunchedEffect
+        playsShown[0] = plays
+        played.refresh()
+    }
     val added = query("albums/newest") { api -> api.library("albums", pageSize = 24, sort = "newest", direction = "asc").albums }
     val madeForYou = query("made-for-you", staleMs = 10 * 60_000) { it.madeForYou().all }
     // Daily mixes also come with the full Browse shelf; Made for you shows both.
@@ -111,7 +121,7 @@ fun HomeScreen() {
     val listState = rememberLazyListState()
     SectionAtTopScrolling { LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().coverAboveSection(listState),
+        modifier = Modifier.fillMaxSize().startAtPrimary().coverAboveSection(listState),
         // Tight enough that the first row of albums shows its titles and artists without scrolling.
         contentPadding = PaddingValues(top = TitleTop, bottom = 240.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

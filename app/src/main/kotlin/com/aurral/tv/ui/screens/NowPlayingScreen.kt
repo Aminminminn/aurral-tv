@@ -121,6 +121,7 @@ import com.aurral.tv.ui.LocalApp
 import com.aurral.tv.ui.LocalMenu
 import com.aurral.tv.ui.LocalNavigator
 import com.aurral.tv.ui.LocalPlayer
+import com.aurral.tv.ui.fileDetails
 import com.aurral.tv.ui.components.ActionButton
 import com.aurral.tv.ui.components.Artwork
 import com.aurral.tv.ui.components.EmptyView
@@ -139,6 +140,8 @@ import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 
 private enum class Panel { None, Lyrics, Queue }
 
@@ -180,8 +183,8 @@ fun NowPlayingScreen() {
     BackHandler(enabled = panel != Panel.None) { close() }
     // Whether the lyrics keep the sung line in view; a new song or panel follows again.
     var lyricsFollow by remember(track.key, panel) { mutableStateOf(true) }
-    // Down from the top of the queue was pressed: focus goes to the playing song.
-    var enterQueue by remember(panel) { mutableStateOf(false) }
+    // Down from the top of a panel was pressed: focus goes to the playing song, or the line being sung.
+    var entering by remember(panel) { mutableStateOf(false) }
     val queuePlace = remember(panel) { QueuePlace() }
 
     // Left alone, the screen dims to a drifting cover. Not over lyrics, which
@@ -197,6 +200,10 @@ fun NowPlayingScreen() {
     // The button that woke the screen does nothing else, however long it's held.
     var woke by remember { mutableStateOf<Key?>(null) }
     val watching = idleAfter > 0 && inside && panel != Panel.Lyrics && menu.title == null
+    // The TV would dim or start its screensaver when no key is pressed for a while. Not over
+    // the idle screen, nor on the way to it, while music plays; paused, the TV may rest.
+    // Nor over lyrics, which are meant to be read.
+    KeepScreenOn(if (panel == Panel.Lyrics) settings.keepScreenOnWithLyrics else watching && player.underWay)
     // Play or pause from a phone brings the player back too, as the remote's buttons do.
     LaunchedEffect(watching, idleAfter, presses, player.playRequested) {
         idle = false
@@ -272,12 +279,12 @@ fun NowPlayingScreen() {
                     onClear = if (shown == Panel.Queue) ({ player.clearUpcoming() }) else null,
                     // A song in the queue has the header's buttons beside it.
                     hideWhileBrowsing = shown == Panel.Queue,
-                    onDown = if (shown == Panel.Queue) ({ enterQueue = true }) else null,
+                    onDown = { entering = true },
                     place = queuePlace.takeIf { shown == Panel.Queue },
                 ) { closeFocus, clear ->
                     when (shown) {
-                        Panel.Lyrics -> LyricsPanel(track, lyricsFollow, { lyricsFollow = false }, { lyricsFollow = true }, close, closeFocus, playFocus)
-                        Panel.Queue -> QueuePanel(playFocus, queuePlace, enterQueue, { enterQueue = false }, clear, close)
+                        Panel.Lyrics -> LyricsPanel(track, lyricsFollow, { lyricsFollow = false }, { lyricsFollow = true }, close, closeFocus, playFocus, entering) { entering = false }
+                        Panel.Queue -> QueuePanel(playFocus, queuePlace, entering, { entering = false }, clear, close)
                         Panel.None -> Unit
                     }
                 }
@@ -485,26 +492,28 @@ private fun TrackTitle(track: Track, compact: Boolean, modifier: Modifier = Modi
         // bitrate and bit depth; its album's track list has them.
         val albumId = track.libraryAlbumId ?: track.streamPath?.let { path -> LIBRARY_STREAM.find(path)?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") } }
         val trackId = track.libraryTrackId
-        val known = if ((track.bitrateKbps == null || track.bitDepth == null) && albumId != null && trackId != null) {
+        val known = if ((track.bitrateKbps == null || track.bitDepth == null || track.fileName == null) && albumId != null && trackId != null) {
             query("album-quality/$albumId", staleMs = 30 * 60_000) { api -> api.albumTracks(albumId) }
                 .data?.firstOrNull { it.id == trackId }?.toTrack(albumId = albumId)
         } else {
             null
         }
-        val quality = remember(track, known) {
-            val file = track.copy(
+        val file = remember(track, known) {
+            track.copy(
                 bitrateKbps = track.bitrateKbps ?: known?.bitrateKbps,
                 bitDepth = track.bitDepth ?: known?.bitDepth,
                 sampleRateHz = track.sampleRateHz ?: known?.sampleRateHz,
+                fileSizeBytes = track.fileSizeBytes ?: known?.fileSizeBytes,
+                fileName = track.fileName ?: known?.fileName,
             )
-            MediaItems.qualityLabel(file, MediaItems.options(app))
         }
+        val quality = remember(file) { MediaItems.qualityLabel(file, MediaItems.options(app)) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (quality != null) {
                 Text(quality, style = MaterialTheme.typography.labelMedium, color = AurralColors.Subtle, maxLines = 1, textAlign = align)
             }
             // Beside the lyrics or queue there's only room for the player itself.
-            if (!compact) SoundInfo(track)
+            if (!compact) SoundInfo(track, file)
         }
         Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
         Text(
@@ -551,10 +560,11 @@ private fun TrackTitle(track: Track, compact: Boolean, modifier: Modifier = Modi
 
 /**
  * A small "i" beside the song's format: amber when something keeps the song
- * from sounding as good as its file. OK says what, and how to fix it.
+ * from sounding as good as its file. OK says what, and how to fix it,
+ * after what [file], the song with all that is known of its file, is.
  */
 @Composable
-private fun SoundInfo(track: Track) {
+private fun SoundInfo(track: Track, file: Track) {
     val app = LocalApp.current
     val player = LocalPlayer.current
     val menu = LocalMenu.current
@@ -576,7 +586,7 @@ private fun SoundInfo(track: Track) {
                     })
                     add(MenuItem("Close", Icons.Close) {})
                 },
-                check.details,
+                fileDetails(file) + listOfNotNull(app.audioOutput?.let { "Sent to Android" to it }) + check.details,
             )
         },
         modifier = Modifier.size(28.dp).onFocusChanged { focused = it.isFocused }.rememberFocus("np:sound"),
@@ -662,9 +672,8 @@ private fun SeekBar() {
     // While the song plays, the bar follows the clock from the last reading
     // of the player, and later readings nudge it back on course instead of
     // making it stop and start. A seek or a new song moves it straight there.
-    // It is redrawn only when it has moved a whole pixel: a 4K screen redrawn
-    // every frame for a bar that moves a few pixels a second kept the TV too
-    // busy to answer the remote.
+    // It is redrawn each time it has moved a quarter of a pixel, which the soft
+    // edge of its thumb shows as gliding; whole pixels could be seen ticking by.
     val progress = remember { mutableFloatStateOf(fraction) }
     val barWidth = remember { floatArrayOf(0f) }
     LaunchedEffect(player.current?.key, player.jumps, moving, duration) {
@@ -696,7 +705,7 @@ private fun SeekBar() {
                 }
                 val next = (estimate / duration).coerceIn(0f, 1f)
                 val width = barWidth[0]
-                if (width <= 0f || abs(next - progress.floatValue) * width >= 1f) progress.floatValue = next
+                if (width <= 0f || abs(next - progress.floatValue) * width >= 0.25f) progress.floatValue = next
             }
         }
     }
@@ -824,10 +833,11 @@ private fun SeekTime(time: String, fraction: Float) {
 }
 
 /**
- * The lyrics. While [following], the list keeps the sung line in view.
+ * The lyrics. While [following], the list keeps the sung line in the middle.
  * Moving onto a line with the remote stops that, so the listener can read
- * ahead or back ([onBrowse]); OK on a timed line jumps the song there and
- * follows again. Back, or the sync button beside the line, follows again too.
+ * ahead or back ([onBrowse]); OK on a timed line jumps the song there, follows
+ * again and moves focus to the X at the top. Back, or the sync button beside the line, follows again too.
+ * [entering] asks for focus on the line being sung.
  */
 @Composable
 private fun LyricsPanel(
@@ -838,16 +848,10 @@ private fun LyricsPanel(
     onClose: () -> Unit,
     closeFocus: FocusRequester,
     playFocus: FocusRequester,
+    entering: Boolean,
+    onEntered: () -> Unit,
 ) {
     val player = LocalPlayer.current
-    // A TV dims and starts its screensaver when no key is pressed; lyrics are
-    // meant to be read, so the screen stays on while they show.
-    val keepOn = LocalApp.current.store.settings.collectAsState().value.keepScreenOnWithLyrics
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(keepOn) {
-        view.keepScreenOn = keepOn
-        onDispose { view.keepScreenOn = false }
-    }
     // Going back to following the song shows the X at the top again; focus
     // moves there once it can take it.
     var toTop by remember { mutableStateOf(false) }
@@ -863,6 +867,8 @@ private fun LyricsPanel(
     }
     val lyrics = query("lyrics/${track.key}", staleMs = 60 * 60_000) { api -> LyricsResult(api.lyrics(track)) }
     val data = lyrics.data
+    // With no lines there is nowhere to go.
+    LaunchedEffect(entering, data) { if (entering && data?.lyrics == null) onEntered() }
     when {
         data == null && lyrics.error != null -> EmptyView("Couldn't load lyrics")
         data == null -> Loading()
@@ -874,24 +880,47 @@ private fun LyricsPanel(
             val current = data.lyrics.lineAt(position)
             val state = rememberLazyListState()
             LaunchedEffect(current, following) {
-                if (following && current >= 0) state.animateScrollToItem((current - 3).coerceAtLeast(0))
+                if (following && current >= 0) state.centerOn(current)
             }
+            val target = remember { FocusRequester() }
+            var focusedLine by remember { mutableIntStateOf(-1) }
+            val enterAt = enterLine(
+                entering,
+                // Before the first line, that one; without times, the first in view.
+                line = { if (synced) current.coerceAtLeast(0) else state.firstVisibleItemIndex },
+                state, target,
+                there = { focusedLine == it },
+                onEntered,
+            )
             // Coming back while browsing returns to the line that was in focus.
-            LazyColumn(Modifier.focusRestorer(), state = state, contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            androidx.compose.foundation.layout.BoxWithConstraints {
+            // Room under the last lines, so they get to the middle too.
+            val under = if (synced) maxOf(24.dp, maxHeight / 2 - 24.dp) else 24.dp
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides InTheMiddle) {
+            LazyColumn(Modifier.focusRestorer(), state = state, contentPadding = PaddingValues(top = 24.dp, bottom = under), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(lines) { index, line ->
                     val start = line.start.takeIf { synced }
                     // While browsing, the line the remote is on (or its sync button) shows a
                     // small button to its right: Right, then OK, follows the song again.
                     var here by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth().onFocusChanged { here = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().onFocusChanged {
+                        here = it.hasFocus
+                        if (it.hasFocus) focusedLine = index else if (focusedLine == index) focusedLine = -1
+                    }, verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             onClick = {
                                 if (start != null) {
                                     player.seekTo(start)
+                                    // Done choosing: the buttons beside the line go, and focus is on the X at the top.
+                                    toTop = true
                                     onSync()
                                 }
                             },
-                            modifier = Modifier.weight(1f).focusProperties { left = playFocus }.onFocusChanged { if (it.isFocused) onBrowse() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (index == enterAt) Modifier.focusRequester(target) else Modifier)
+                                .focusProperties { left = playFocus }
+                                .onFocusChanged { if (it.isFocused) onBrowse() },
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                             colors = ClickableSurfaceDefaults.colors(
                                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -939,8 +968,61 @@ private fun LyricsPanel(
                     }
                 }
             }
+            }
+            }
         }
     }
+}
+
+/** Has the line the remote is on stay in the middle, where the sung line is, so going between them moves nothing. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal object InTheMiddle : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset + size / 2 - containerSize / 2
+}
+
+/** Glides the item at [index] to the middle of the list, or as near as the list's start allows. */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.centerOn(index: Int) {
+    // Just opened, the list has no size yet.
+    snapshotFlow { layoutInfo.viewportSize.height }.first { it > 0 }
+    fun item() = layoutInfo.visibleItemsInfo.find { it.index == index }
+    // How tall a line is shows only once it's on screen.
+    if (item() == null) animateScrollToItem(index, -layoutInfo.viewportSize.height / 2)
+    val line = item() ?: return
+    val middle = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+    animateScrollBy(line.offset + line.size / 2f - middle)
+}
+
+/**
+ * Moves focus into a list at [line] once [entering], scrolling there first if
+ * need be. Gives the line that is to have [target], or -1. The list may first
+ * hand focus to the line that had it last, so this asks until it is [there].
+ */
+@Composable
+internal fun enterLine(
+    entering: Boolean,
+    line: () -> Int,
+    state: androidx.compose.foundation.lazy.LazyListState,
+    target: FocusRequester,
+    there: (Int) -> Boolean,
+    onEntered: () -> Unit,
+): Int {
+    var at by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(entering) {
+        if (!entering) return@LaunchedEffect
+        // Settled now: the song moves on while focus is on its way.
+        val goal = line()
+        at = goal
+        withFrameNanos {}
+        if (state.layoutInfo.visibleItemsInfo.none { it.index == goal }) state.scrollToItem((goal - 3).coerceAtLeast(0))
+        for (attempt in 1..10) {
+            withFrameNanos {}
+            runCatching { target.requestFocus() }
+            if (there(goal)) break
+        }
+        at = -1
+        onEntered()
+    }
+    return at
 }
 
 /**
@@ -1241,3 +1323,13 @@ private fun ControlRow(transport: @Composable () -> Unit, extras: (@Composable (
 
 /** Set while the idle cover hides the player, so what's under it can keep still. */
 private val LocalCovered = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Keeps the TV from dimming or starting its screensaver while [on]. One place decides for the whole screen: the last to say so wins. */
+@Composable
+internal fun KeepScreenOn(on: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(on) {
+        view.keepScreenOn = on
+        onDispose { view.keepScreenOn = false }
+    }
+}

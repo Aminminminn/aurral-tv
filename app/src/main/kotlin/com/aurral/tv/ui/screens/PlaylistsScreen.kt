@@ -130,6 +130,7 @@ internal fun PlaylistGrid() {
     RefreshOnPlaylistChange(mine)
     val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     ReportScrolled(state)
+    val chrome = LocalLibraryChrome.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(170.dp),
         state = state,
@@ -140,6 +141,7 @@ internal fun PlaylistGrid() {
         item("new") {
             MediaCard(
                 title = "New playlist",
+                modifier = Modifier.reportRow(chrome, state, 0),
                 subtitle = if (playlists.isEmpty()) "Then hold OK on songs to add them" else null,
                 artwork = null,
                 width = Dp.Unspecified,
@@ -158,6 +160,8 @@ internal fun PlaylistGrid() {
                 placeholder = Icons.Playlists,
                 onClick = { nav.push(Route.Playlist(playlist.id, playlist.name, isFlow = false)) },
                 onLongClick = { actions.playlistMenu(playlist) },
+                // One past New playlist, which comes first.
+                modifier = Modifier.reportRow(chrome, state, index + 1),
                 focusKey = "pl:static:${playlist.id}",
                 primary = index == 0,
             )

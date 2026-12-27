@@ -13,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,7 @@ import com.aurral.tv.data.friendly
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * A loading message. With [holdFocus], as on a page just opened, it keeps focus
@@ -321,10 +325,25 @@ fun MenuDialog(host: MenuHost) {
     // pressed afresh, its repeats and its release are swallowed, so letting go
     // doesn't choose the first item.
     var armed by remember(host.serial) { mutableStateOf(false) }
+    // Long details scroll above the choices, which stay in view.
+    val reading = remember(host.serial) { ScrollState(0) }
+    val scope = rememberCoroutineScope()
+    var chosen by remember(host.serial) { mutableIntStateOf(0) }
+    fun read(key: Key): Boolean {
+        val way = when {
+            host.details.isEmpty() -> return false
+            key == Key.DirectionDown && reading.canScrollForward -> 1
+            key == Key.DirectionUp && chosen == 0 && reading.canScrollBackward -> -1
+            else -> return false
+        }
+        scope.launch { reading.animateScrollBy(way * reading.viewportSize * 0.6f) }
+        return true
+    }
     Dialog(onDismissRequest = host::dismiss) {
         Column(
             Modifier
                 .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && read(event.key)) return@onPreviewKeyEvent true
                     if (!event.isSelectKey()) return@onPreviewKeyEvent false
                     if (!armed && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) armed = true
                     !armed
@@ -332,13 +351,16 @@ fun MenuDialog(host: MenuHost) {
                 .width(if (host.details.isEmpty()) 420.dp else 620.dp)
                 .background(AurralColors.Surface, RoundedCornerShape(20.dp))
                 // A long list, as of playlists, scrolls.
-                .verticalScroll(rememberScrollState())
+                .then(if (host.details.isEmpty()) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
             if (host.details.isNotEmpty()) {
-                Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(reading).padding(start = 6.dp, end = 6.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     host.details.forEach { (label, value) ->
                         Row {
                             Text(label, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, modifier = Modifier.width(150.dp))
@@ -355,7 +377,10 @@ fun MenuDialog(host: MenuHost) {
                         host.dismiss()
                         item.action()
                     },
-                    modifier = Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.hasFocus) chosen = index }
+                        .then(if (index == 0) Modifier.focusRequester(first) else Modifier),
                 )
             }
         }

@@ -44,6 +44,9 @@ data class Track(
 ) {
     val isPreview: Boolean get() = streamPath == null
     val isPlayable: Boolean get() = streamPath != null || previewUrl != null
+
+    /** The Library album the song is played from, which a saved queue gives only in the path. */
+    val playedFromAlbumId: String? get() = libraryAlbumId ?: streamPath?.let { LIBRARY_STREAM.find(it) }?.let { decodeSegment(it.groupValues[1]) }
 }
 
 private fun Double.toMillis(): Long? = takeIf { it > 0 }?.toLong()

@@ -43,6 +43,9 @@ class PlayerController(private val context: Context) : Player.Listener {
     /** Whether play was last asked for rather than pause, from here or a phone. Loading between songs doesn't change it. */
     var playRequested by mutableStateOf(false)
         private set
+    /** Whether music is playing or loading to, rather than paused, stopped or at the end of the queue. */
+    var underWay by mutableStateOf(false)
+        private set
     var isBuffering by mutableStateOf(false)
         private set
     var queue by mutableStateOf<List<Track>>(emptyList())
@@ -101,6 +104,7 @@ class PlayerController(private val context: Context) : Player.Listener {
         index = c.currentMediaItemIndex
         isPlaying = c.isPlaying
         playRequested = c.playWhenReady
+        underWay = c.playWhenReady && (c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_BUFFERING)
         isBuffering = c.playbackState == Player.STATE_BUFFERING
         repeatMode = c.repeatMode
         durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current?.durationMs ?: 0L

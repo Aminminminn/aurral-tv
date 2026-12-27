@@ -93,6 +93,9 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
         libraryChanges.value += 1
     }
 
+    /** Goes up when the server has taken a play, so Home reads Recently played again. */
+    val playsTaken = MutableStateFlow(0)
+
     /** Plays the server hasn't been told about yet. Kept on the TV, so closing the app doesn't lose them. */
     private val outbox by lazy { PlayOutbox(store.heldPlays, { store.heldPlays = it }) }
 
@@ -154,6 +157,8 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
                     .firstOrNull { it.serverUrl == play.serverUrl && it.user?.id == play.userId } ?: return@flush false
                 val api = _api.value.takeIf { session === current } ?: AurralApi(http.forSession { session }, session.serverUrl)
                 api.recordPlay(play.track, play.playedAt, PLAY_SOURCE)
+                cache.expire("${play.serverUrl}|albums/played")
+                playsTaken.value += 1
                 true
             }
         }
@@ -222,6 +227,7 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
     fun removeAccount(account: Session) {
         if (store.session.value?.isSameUser(account) == true) return
         store.removeAccount(account)
+        outbox.forget(account.serverUrl, account.user?.id)
         if (account.token != null) scope.launch { runCatching { AurralApi(http.forSession { account }, account.serverUrl).logout() } }
     }
 

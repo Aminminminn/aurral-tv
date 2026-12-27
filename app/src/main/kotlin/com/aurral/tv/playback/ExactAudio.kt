@@ -85,15 +85,28 @@ private class ExactAudioRenderer(
             if (!needsFloat(format)) setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         }
 
-    /** A decoder keeps the depth it was started with, so a song of another depth gets a new one. */
     override fun canReuseCodec(codecInfo: MediaCodecInfo, oldFormat: Format, newFormat: Format, isAdaptiveFormatChange: Boolean): DecoderReuseEvaluation {
         val evaluation = super.canReuseCodec(codecInfo, oldFormat, newFormat, isAdaptiveFormatChange)
-        if (needsFloat(oldFormat) == needsFloat(newFormat) || evaluation.result == DecoderReuseEvaluation.REUSE_RESULT_NO) return evaluation
-        return DecoderReuseEvaluation(
-            codecInfo.name, oldFormat, newFormat, DecoderReuseEvaluation.REUSE_RESULT_NO,
-            DecoderReuseEvaluation.DISCARD_REASON_AUDIO_ENCODING_CHANGED,
-        )
+        val why = needsNewDecoder(oldFormat, newFormat)
+        if (why == 0 || evaluation.result == DecoderReuseEvaluation.REUSE_RESULT_NO) return evaluation
+        return DecoderReuseEvaluation(codecInfo.name, oldFormat, newFormat, DecoderReuseEvaluation.REUSE_RESULT_NO, why)
     }
+}
+
+/**
+ * Why a song can't go through the decoder the one before it used, as a
+ * [DecoderReuseEvaluation] discard reason, or 0 when it can.
+ *
+ * A decoder keeps the depth it was started with, so a song of another depth
+ * gets a new one. So does every AAC song: on a SHIELD (Android 11), a decoder
+ * that had played one of Apple's preview clips failed on parts of some others,
+ * leaving holes all through them, though each plays well in a new decoder.
+ */
+@OptIn(UnstableApi::class)
+internal fun needsNewDecoder(old: Format, new: Format): Int = when {
+    needsFloat(old) != needsFloat(new) -> DecoderReuseEvaluation.DISCARD_REASON_AUDIO_ENCODING_CHANGED
+    new.sampleMimeType == MimeTypes.AUDIO_AAC -> DecoderReuseEvaluation.DISCARD_REASON_WORKAROUND
+    else -> 0
 }
 
 /** Whether 16 bits can't hold this file's samples. A lossless file that doesn't say is taken to need more. */

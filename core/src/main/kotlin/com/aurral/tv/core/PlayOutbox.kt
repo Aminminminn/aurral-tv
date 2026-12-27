@@ -39,6 +39,11 @@ class PlayOutbox(
         store()
     }
 
+    /** Drops the plays of a user taken off this TV. */
+    fun forget(serverUrl: String, userId: Long?) {
+        if (held.removeAll { it.serverUrl == serverUrl && it.userId == userId }) store()
+    }
+
     /**
      * Sends what is held, oldest first, each as the user who played it. [send]
      * gives false when that user isn't signed in here now, and their plays

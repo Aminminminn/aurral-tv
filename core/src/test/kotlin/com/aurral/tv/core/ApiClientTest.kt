@@ -303,4 +303,17 @@ class ApiClientTest {
         assertTrue(asked, asked.contains("\"shuffle\":true") && asked.contains("\"genre\":\"jazz\"") && !asked.contains("exclude"))
         assertTrue(server.takeRequest().body!!.utf8().contains("\"exclude\":[\"1\",\"2\","))
     }
+
+    @Test fun `a play says which Library album it is from, however the song was found`() = runTest {
+        val api = AurralApi(http, base())
+        suspend fun reported(track: Track): String? {
+            server.enqueue(MockResponse(body = "{}"))
+            api.recordPlay(track, 1, "google-tv")
+            return Regex(""""albumId":"?([^",}]+)""").find(server.takeRequest().body!!.utf8())?.groupValues?.get(1)
+        }
+        val song = Track("lib:9", "Song", "Artist")
+        assertEquals("4", reported(song.copy(libraryAlbumId = "4", streamPath = "/library/stream/4/9")))
+        assertEquals("4", reported(song.copy(streamPath = "/library/stream/4/9")))
+        assertEquals("null", reported(song.copy(streamPath = "/playlists/stream/5")))
+    }
 }

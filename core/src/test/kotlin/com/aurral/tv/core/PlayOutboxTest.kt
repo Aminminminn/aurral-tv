@@ -35,6 +35,12 @@ class PlayOutboxTest {
         assertEquals(0, outbox(now = 40L * 24 * 3600 * 1000).size)
     }
 
+    @Test fun `a user taken off the TV leaves no plays on it, and others keep theirs`() {
+        outbox().apply { add(play("a", user = 1)); add(play("b", user = 2)); forget("http://tv", 2) }
+        assertEquals(1, outbox().size)
+        assertEquals(false, saved!!.contains("lib:b"))
+    }
+
     @Test fun `unreadable storage starts empty`() {
         saved = "nonsense"
         assertEquals(0, outbox().size)

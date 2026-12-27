@@ -10,12 +10,15 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** An Aurral server with six albums and a saved queue, for the screen tests. */
+/** An Aurral server with six albums, forty songs and artists, and a saved queue, for the screen tests. */
 class PretendAurral : AutoCloseable {
     private val server = MockWebServer()
 
     /** Hold back the saved queue until this opens, as a slow server does. */
     @Volatile var queueGate = CountDownLatch(0)
+
+    /** The album last played. */
+    @Volatile var lastPlayed: Int? = null
 
     /** Each request as `METHOD /path`, with whose token it had. */
     val requests = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -45,11 +48,26 @@ class PretendAurral : AutoCloseable {
             queueGate.await(20, TimeUnit.SECONDS)
             json("""{"queue":{"changed":1,"changedBy":"Phone","currentIndex":0,"tracks":[{"id":"1","title":"Song","artist":"Artist","streamPath":"/library/stream/1/1"}]}}""")
         }
-        "/library" -> {
+        "/library" -> if (request.url.queryParameter("kind") in listOf("tracks", "artists")) {
+            val songs = (1..40).joinToString { """{"id":"$it","title":"Song $it","artistName":"Artist $it","available":true,"files":[{"id":"$it","available":true}]}""" }
+            val artists = (1..40).joinToString { """{"id":"$it","name":"Artist $it"}""" }
+            json("""{"page":1,"total":40,"hasMore":false,"tracks":[$songs],"artists":[$artists]}""")
+        } else {
             val albums = (1..6).map { """{"id":"$it","title":"Album $it","albumArtist":"Artist $it"}""" }
             val asked = request.url.queryParameter("albumId")
-            val shown = if (request.url.queryParameter("kind") != "albums") emptyList() else if (asked != null) listOf(albums[asked.toInt() - 1]) else albums
+            val played = request.url.queryParameter("sort") == "played"
+            val shown = when {
+                request.url.queryParameter("kind") != "albums" -> emptyList()
+                asked != null -> listOf(albums[asked.toInt() - 1])
+                played -> albums.sortedBy { it != albums.getOrNull((lastPlayed ?: 0) - 1) }
+                else -> albums
+            }
             json("""{"kind":"albums","page":1,"total":${shown.size},"hasMore":false,"albums":[${shown.joinToString()}]}""")
+        }
+        // Aurral knows the album by its Library id, and otherwise files the play under none.
+        "/play-events" -> {
+            lastPlayed = Regex(""""albumId":"?(\d+)""").find(request.body?.utf8().orEmpty())?.groupValues?.get(1)?.toInt()
+            json("{}")
         }
         "/auth/logout" -> json("{}")
         else -> MockResponse(code = 404, body = """{"error":"not_found"}""")

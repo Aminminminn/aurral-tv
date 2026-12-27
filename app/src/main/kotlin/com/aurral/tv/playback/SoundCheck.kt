@@ -56,6 +56,10 @@ internal fun shieldPath(setting: String?): SoundPath {
     }
 }
 
+/** Changing HDMI's rate from the menus' 48 kHz to the song's can silence a TV or receiver for about a second. */
+private const val CUT_OFF_STARTS =
+    "With Match content audio resolution on, the first second of a song can be missing while your TV or receiver changes over. If you hear that, turn it off; music is then converted to 48 kHz."
+
 /** Null for a preview, which is never the whole file. */
 fun soundCheck(app: AurralTvApp, track: Track, flacCopy: Boolean, path: SoundPath): SoundCheck? {
     if (track.streamPath == null) return null
@@ -92,9 +96,12 @@ internal fun soundCheck(song: String?, transcoded: Boolean, flacCopy: Boolean, l
             details += "Your Shield" to "Dolby audio processing is on, so music is converted to 48 kHz, 16-bit and may be compressed."
             details += "To fix" to "In the Shield's settings: Device Preferences, Display & Sound, Advanced sound settings, then turn on Match content audio resolution."
             details += "But first" to "That turns Dolby audio processing off for every app. Netflix loses Atmos, and other apps may sound different."
+            details += "Cut-off starts" to CUT_OFF_STARTS
         }
-        SoundPath.ShieldPlain ->
-            details += "Your Shield" to "Dolby audio processing is off, which is best for music. Aurral TV can't see whether Match content audio resolution is on; it should be, in Advanced sound settings."
+        SoundPath.ShieldPlain -> {
+            details += "Your Shield" to "Dolby audio processing is off, which is best for music. Match content audio resolution, in Advanced sound settings, also sends each song at its own rate; Aurral TV can't see whether it's on."
+            details += "Cut-off starts" to CUT_OFF_STARTS
+        }
         SoundPath.Bluetooth -> {
             reduced = true
             details += "Bluetooth" to "A Bluetooth speaker or headphones is connected, and Bluetooth compresses sound."

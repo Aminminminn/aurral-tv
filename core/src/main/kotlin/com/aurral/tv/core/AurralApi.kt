@@ -239,7 +239,7 @@ class AurralApi(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            throw ApiException(0, "Can't reach the server. Check that it's on and the address is right.")
+            throw ApiException(0, "Can't reach the server. Check that it's on and the address is right.").apply { initCause(e) }
         }
         if (!followRedirects && code in 300..399) {
             throw ApiException(code, "The server sent this to another address, so nothing secret was passed on. Connect with the server's own address, starting with https:// if it uses that.")
@@ -793,6 +793,9 @@ class AurralApi(
         put("title", track.title)
         put("artist", track.artist)
         put("album", track.album)
+        // Radio, shuffle and song lists don't say the album's MusicBrainz id, and a play
+        // of no known album never shows in Recently played.
+        put("albumId", track.playedFromAlbumId)
         put("artistMbid", track.artistMbid)
         put("albumMbid", track.albumMbid)
         put("trackMbid", track.trackMbid)

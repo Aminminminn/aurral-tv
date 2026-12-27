@@ -43,6 +43,11 @@ class QueryCache {
         entries[key] = Entry(value, SystemClock.elapsedRealtime())
     }
 
+    /** Has [key] read again the next time a screen wants it, showing what is here until then. */
+    fun expire(key: Any) {
+        entries[key]?.let { entries[key] = Entry(it.value, LONG_AGO) }
+    }
+
     fun invalidate(prefix: String) {
         entries.keys.removeAll { it.toString().startsWith(prefix) }
         paged.keys.removeAll { it.toString().startsWith(prefix) }
@@ -66,6 +71,8 @@ class QueryCache {
         paged.clear()
     }
 }
+
+private const val LONG_AGO = -1_000_000_000_000L
 
 /** Query keys whose answers change when songs or albums come into the Library. */
 private val LIBRARY_KEYS = listOf("library/", "albums/", "album/", "artist/lib/")
@@ -108,8 +115,7 @@ fun <T> query(key: String, staleMs: Long = 60_000, fetch: suspend (AurralApi) ->
         if (state.version == 0 && fresh && readAt[0] == libraryRev) return@LaunchedEffect
         readAt[0] = libraryRev
         state.loading = state.data == null
-        // After a change in the Library there may not be another to prompt a new read, so a failed one is tried again.
-        var tries = if (dependsOnLibrary(key) && state.data != null) RELOAD_TRIES else 1
+        var tries = RELOAD_TRIES
         while (true) {
             try {
                 val value = fetch(api)
@@ -122,6 +128,10 @@ fun <T> query(key: String, staleMs: Long = 60_000, fetch: suspend (AurralApi) ->
             } catch (e: Exception) {
                 Log.e("Aurral", "Loading $key failed", e)
                 state.error = e
+                // One the server never answered is tried again, as is one after a change in the
+                // Library, which nothing else may prompt. Any other answer would be the same.
+                val again = (e as? ApiException)?.status == 0 || dependsOnLibrary(key) && state.data != null
+                if (!again) tries = 1
             } finally {
                 state.loading = false
             }
@@ -132,7 +142,7 @@ fun <T> query(key: String, staleMs: Long = 60_000, fetch: suspend (AurralApi) ->
     return state
 }
 
-/** How often a read after a change in the Library is tried, and how long it waits in between. */
+/** How often a failed read is tried, and how long it waits in between. */
 private const val RELOAD_TRIES = 3
 private const val RETRY_MS = 5_000L
 

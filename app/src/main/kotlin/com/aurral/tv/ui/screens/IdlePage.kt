@@ -35,7 +35,7 @@ internal fun IdlePage() {
     val track = LocalPlayer.current.current
 
     SettingsList {
-        item("title") { PageTitle("Idle screen", "Now Playing fades to just the cover and title when the remote is left alone. Any button brings the player back.") }
+        item("title") { PageTitle("Idle screen", "Now Playing fades to just the cover and title when the remote is left alone. Any button brings the player back. While music plays, it shows instead of the TV's own screensaver.") }
         item("preview") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val shape = RoundedCornerShape(8.dp)

@@ -1,6 +1,7 @@
 package com.aurral.tv.ui
 
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performKeyInput
@@ -18,7 +20,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.aurral.tv.AurralTvApp
 import com.aurral.tv.MainActivity
+import com.aurral.tv.core.HeldPlay
 import com.aurral.tv.core.Session
+import com.aurral.tv.core.Track
 import com.aurral.tv.playback.PlaybackService
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +47,9 @@ class ScreensTest {
     private val ana = server.session("ana", 1)
     private val ben = server.session("ben", 2)
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** Lists scroll by Android TV's rule only on a device that says it is one. */
+    @Before fun asTv() = shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
 
     /** Robolectric can't run the playback service, so these tests cover everything but the player. */
     @Before fun withoutPlayer() {
@@ -131,6 +138,91 @@ class ScreensTest {
         waitForFocus("Album 3")
     }
 
+    /** Opens the Library on [tab], with focus on its tab. */
+    private fun openLibrary(tab: String, steps: Int) {
+        open()
+        waitForFocus("Pick up where you left off")
+        press(Key.DirectionLeft)
+        waitForFocus("Home")
+        press(Key.DirectionDown)
+        waitForFocus("Library")
+        press(Key.DirectionCenter)
+        waitForFocus("Albums")
+        press(Key.DirectionRight, times = steps)
+        waitForFocus(tab)
+    }
+
+    /** Whether the Library's title and tabs show, rather than being folded away. */
+    private fun headerShows() = compose.onAllNodes(hasText("Genres")).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f }
+
+    @Test fun `the Library's header comes back on the song where it folded`() {
+        openLibrary("Songs", steps = 2)
+        waitForText("Song 1")
+        press(Key.DirectionDown, times = 2)
+        waitForFocus("Song 1")
+        assertTrue(headerShows())
+        for (song in 2..3) {
+            press(Key.DirectionDown)
+            waitForFocus("Song $song")
+            assertTrue("there on song $song", headerShows())
+        }
+        for (song in 4..6) {
+            press(Key.DirectionDown)
+            waitForFocus("Song $song")
+            assertFalse("folded on song $song", headerShows())
+        }
+        press(Key.DirectionUp)
+        waitForFocus("Song 5")
+        assertFalse("still folded on song 5", headerShows())
+        for (song in 4 downTo 1) {
+            press(Key.DirectionUp)
+            waitForFocus("Song $song")
+            assertTrue("back on song $song", headerShows())
+            // The list is at its top, as before it folded.
+            assertTrue(compose.onAllNodes(hasText("40 songs")).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f })
+        }
+        press(Key.DirectionUp)
+        waitForFocus("All songs")
+    }
+
+    @Test fun `the Library's header comes back on the row of covers where it folded`() {
+        openLibrary("Artists", steps = 1)
+        waitForText("Artist 1")
+        press(Key.DirectionDown, times = 2)
+        waitForFocus("Artist 2")
+        assertTrue(headerShows())
+        press(Key.DirectionDown)
+        assertFalse("folds on the second row", headerShows())
+        press(Key.DirectionDown)
+        assertFalse(headerShows())
+        press(Key.DirectionUp)
+        assertTrue("back on the second row", headerShows())
+        press(Key.DirectionRight)
+        assertTrue("along the row", headerShows())
+        press(Key.DirectionDown)
+        assertFalse("folds again", headerShows())
+    }
+
+    @Test fun `a song goes straight to its place as the header folds`() {
+        openLibrary("Songs", steps = 2)
+        waitForText("Song 1")
+        press(Key.DirectionDown, times = 2)
+        waitForFocus("Song 1")
+        var tops = emptyList<Float>()
+        compose.mainClock.autoAdvance = false
+        for (step in 1..10) {
+            compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.DirectionDown) }
+            tops = List(90) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodes(isFocused()).fetchSemanticsNodes().last().boundsInRoot.top
+            }
+            if (!headerShows()) break
+        }
+        compose.mainClock.autoAdvance = true
+        assertFalse(headerShows())
+        assertTrue("went to ${tops.min()} and back to ${tops.last()}", tops.last() - tops.min() < 3f)
+    }
+
     @Test fun `a mistyped address is explained`() {
         open(user = null)
         waitForText("Connect to your server")
@@ -148,6 +240,56 @@ class ScreensTest {
         press(Key.DirectionCenter)
         waitForFocus("Pick up where you left off")
         assertEquals(ana.user, app.store.session.value?.user)
+    }
+
+    private fun chooseAna() {
+        open(others = listOf(ben))
+        waitForText("Who's listening?")
+        waitForFocusOnFirstPerson()
+        compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.DirectionCenter) }
+    }
+
+    /** A press before anything has focus, as on a slow first start. */
+    private fun pressEarly(key: Key) {
+        waitForText("Album 1")
+        assertEquals(null, focused())
+        compose.onNode(isRoot()).performKeyInput { pressKey(key) }
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    @Test fun `a press before Home has focus doesn't keep the saved queue from it`() {
+        server.queueGate = CountDownLatch(1)
+        chooseAna()
+        pressEarly(Key.DirectionLeft)
+        server.queueGate.countDown()
+        waitForFocus("Pick up where you left off")
+    }
+
+    @Test fun `coming back from the menu lands on a saved queue that arrived meanwhile`() {
+        server.queueGate = CountDownLatch(1)
+        chooseAna()
+        pressEarly(Key.DirectionLeft)
+        waitForFocus("Your Radio")
+        press(Key.DirectionLeft)
+        waitForFocus("Home")
+        server.queueGate.countDown()
+        waitForText("Pick up where you left off")
+        waitForFocus("Home")
+        press(Key.DirectionRight)
+        waitForFocus("Pick up where you left off")
+    }
+
+    @Test fun `an album just played goes to the front of Recently played`() {
+        open()
+        waitForFocus("Pick up where you left off")
+        waitForText("Album 1")
+        val song = Track("lib:9", "Song", "Artist 6", streamPath = "/library/stream/6/9")
+        app.recordPlay(HeldPlay(song, System.currentTimeMillis(), server.url, 1))
+        // In Recently added it stays last.
+        fun left(title: String) = compose.onAllNodes(hasText(title)).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.width > 0 }.minOfOrNull { it.left }
+        compose.waitUntil("Album 6 first in a row", 10_000) { left("Album 6")?.let { it <= (left("Album 1") ?: 0f) } == true }
+        press(Key.DirectionDown)
+        waitForFocus("Album 6")
     }
 
     private fun waitForFocusOnFirstPerson() = compose.waitUntil(10_000) {

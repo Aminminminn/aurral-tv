@@ -315,7 +315,7 @@ fun mergeReordered(upcoming: List<String>, reordered: List<String>): List<String
 
 // ---------------------------------------------------------------- songs
 
-private val LIBRARY_STREAM = Regex("^/library/(?:file-|canonical-)?stream/([^/?#]+)/([^/?#]+)")
+internal val LIBRARY_STREAM = Regex("^/library/(?:file-|canonical-)?stream/([^/?#]+)/([^/?#]+)")
 private val PLAYLIST_STREAM = Regex("^/playlists/stream/([^/?#]+)")
 
 /** What another player's own stream asked for that this TV decides, or carries elsewhere. */

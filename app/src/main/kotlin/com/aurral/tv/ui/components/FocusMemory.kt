@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -14,6 +15,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
@@ -25,12 +27,20 @@ import kotlinx.coroutines.delay
  */
 class FocusMemory(var key: String?) {
     internal var settled = false
+
+    /** Set while an item asks for focus here, as opposed to a press or Android giving it. */
+    internal var claiming = false
+        private set
+
+    /** Whether nothing here has had focus yet. */
+    internal val unvisited get() = !settled && key == null
+
     /** Goes up each time the search for somewhere to put focus begins again. */
     internal var starts by mutableIntStateOf(0)
     internal var primary: FocusRequester? = null
     internal var last: FocusRequester? = null
 
-    /** The item that has focus now, and the one given it for being primary rather than by the listener. */
+    /** The item that has focus now, and the one it was given, for being primary or for being nearest, rather than chosen by the listener. */
     private var focused: String? = null
     private var given: String? = null
 
@@ -39,7 +49,9 @@ class FocusMemory(var key: String?) {
      * item just added can turn it down, and is then asked again.
      */
     internal fun claim(request: () -> Boolean): Boolean {
+        claiming = true
         val taken = runCatching(request).getOrDefault(false)
+        claiming = false
         if (taken) settled = true
         return taken
     }
@@ -67,6 +79,9 @@ class FocusMemory(var key: String?) {
 
     internal fun focusChanged(key: String, requester: FocusRequester, isFocused: Boolean) {
         if (isFocused) {
+            // With nothing in focus yet, a press lands wherever is nearest. That isn't the listener
+            // choosing, so the primary item can still take over.
+            if (unvisited) given = key
             this.key = key
             last = requester
             settled = true
@@ -77,6 +92,9 @@ class FocusMemory(var key: String?) {
             focused = null
         }
     }
+
+    /** Where focus goes back to from the menu: the item the listener was on, or the primary one if they never chose. */
+    internal val back: FocusRequester? get() = if (given != null) primary ?: last else last ?: primary
 
     /** Has the primary item take focus again, as on a first visit. */
     fun startOver() {
@@ -127,7 +145,7 @@ fun FocusScreen(content: @Composable () -> Unit) {
     val tick = LocalFocusReturn.current?.tick ?: 0
     LaunchedEffect(tick) {
         if (tick == 0) return@LaunchedEffect
-        val target = memory.last ?: memory.primary ?: return@LaunchedEffect
+        val target = memory.back ?: return@LaunchedEffect
         runCatching { target.requestFocus() }
     }
     // The side menu hands focus back through this, so Right returns to the item
@@ -135,7 +153,7 @@ fun FocusScreen(content: @Composable () -> Unit) {
     val focusReturn = LocalFocusReturn.current
     DisposableEffect(focusReturn, memory) {
         val restore = {
-            val target = memory.last ?: memory.primary
+            val target = memory.back
             target != null && runCatching { target.requestFocus() }.getOrDefault(false)
         }
         focusReturn?.restore = restore
@@ -166,6 +184,26 @@ fun Modifier.rememberFocus(key: String, primary: Boolean = false): Modifier = co
     focusRequester(requester).onFocusChanged {
         memory.focusChanged(key, requester, it.isFocused)
     }
+}
+
+/**
+ * On a screen's first visit, has focus start at the primary item, or nowhere
+ * until that is known. A press before then, or Android as the app opens, would
+ * give it to whatever is nearest, which may be further down and scroll the
+ * primary item away.
+ */
+fun Modifier.startAtPrimary(): Modifier = composed {
+    val memory = LocalFocusMemory.current ?: return@composed this
+    focusProperties {
+        onEnter = {
+            if (memory.unvisited && !memory.claiming) {
+                val primary = memory.primary
+                // Cancelled only with nowhere to go: told that a move was cancelled, Android looks on
+                // for something else to focus, and would take it off the primary item again.
+                if (primary == null || !memory.claimPrimary { primary.requestFocus() }) cancelFocusChange()
+            }
+        }
+    }.focusGroup()
 }
 
 /**

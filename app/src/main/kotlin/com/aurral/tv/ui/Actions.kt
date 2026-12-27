@@ -141,19 +141,7 @@ class Actions(
             add("Artist" to track.artist)
             track.album?.let { add("Album" to it) }
             track.durationMs?.takeIf { it > 0 }?.let { add("Length" to formatDuration(it)) }
-            if (format != null) {
-                val kind = when (format) {
-                    in LOSSLESS -> " (lossless)"
-                    in LOSSY -> " (lossy)"
-                    else -> ""
-                }
-                add("File type" to format.uppercase() + kind)
-            }
-            track.bitrateKbps?.let { add("Bitrate" to "%,d kbps".format(it)) }
-            track.sampleRateHz?.let { add("Sample rate" to khz(it)) }
-            track.bitDepth?.let { add("Bit depth" to "$it-bit") }
-            track.fileSizeBytes?.let { add("File size" to megabytes(it)) }
-            track.fileName?.let { add("File" to it) }
+            addAll(fileDetails(track))
             add(
                 "Streams as" to when {
                     track.streamPath != null ->
@@ -383,6 +371,23 @@ fun rememberActions(): Actions {
     val nav = LocalNavigator.current
     val menu = LocalMenu.current
     return remember(app, api, session, player, nav, menu) { Actions(app, api, session, player, nav, menu) }
+}
+
+/** What is known of a song's file, as label and value rows. */
+internal fun fileDetails(track: Track): List<Pair<String, String>> = buildList {
+    track.format?.takeIf { it.isNotBlank() }?.lowercase()?.let { format ->
+        val kind = when (format) {
+            in LOSSLESS -> " (lossless)"
+            in LOSSY -> " (lossy)"
+            else -> ""
+        }
+        add("File type" to format.uppercase() + kind)
+    }
+    track.bitrateKbps?.let { add("Bitrate" to "%,d kbps".format(it)) }
+    track.sampleRateHz?.let { add("Sample rate" to khz(it)) }
+    track.bitDepth?.let { add("Bit depth" to "$it-bit") }
+    track.fileSizeBytes?.let { add("File size" to megabytes(it)) }
+    track.fileName?.let { add("File" to it) }
 }
 
 private val LOSSLESS = setOf("flac", "alac", "wav", "aif", "aiff", "ape", "wv", "wavpack", "dsf", "dff", "tta")

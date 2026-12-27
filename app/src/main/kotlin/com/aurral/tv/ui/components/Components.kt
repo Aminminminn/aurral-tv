@@ -242,6 +242,8 @@ fun Shelf(title: String, modifier: Modifier = Modifier, above: (@Composable () -
     // Coming into a shelf from above or below lands on its first card, not on
     // whichever card happens to sit nearest; coming back lands where you were.
     val first = remember { FocusRequester() }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    StayAtStart(state)
     Column(modifier.fillMaxWidth().keepHeadingInView()) {
         // Such as a page title that belongs with its first shelf.
         above?.invoke()
@@ -253,6 +255,7 @@ fun Shelf(title: String, modifier: Modifier = Modifier, above: (@Composable () -
         val row: @Composable () -> Unit = {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().focusRestorer(first),
+                state = state,
                 contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 content = { FirstItemScope(this, first).content() },
@@ -261,6 +264,28 @@ fun Shelf(title: String, modifier: Modifier = Modifier, above: (@Composable () -
         // On a page that keeps still while its buttons take focus, cards still scroll as usual.
         val rowScrolling = LocalRowScrolling.current
         if (rowScrolling != null) CompositionLocalProvider(LocalBringIntoViewSpec provides rowScrolling, content = row) else row()
+    }
+}
+
+/**
+ * Keeps a row that is at its start there when something arrives in front, such
+ * as an album just played. A list holds on to the item it showed first, which
+ * would leave the new one out of sight to the left.
+ */
+@Composable
+private fun StayAtStart(state: androidx.compose.foundation.lazy.LazyListState) {
+    androidx.compose.runtime.LaunchedEffect(state) {
+        var start: Any? = null
+        androidx.compose.runtime.snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { shown ->
+            val first = shown.firstOrNull() ?: return@collect
+            val before = shown.find { it.key == start }
+            when {
+                first.index == 0 && first.offset == 0 -> start = first.key
+                // What was first is still in its place, but no longer the first.
+                before != null && before.index > 0 && before.offset == 0 -> state.scrollToItem(0)
+                else -> start = null
+            }
+        }
     }
 }
 
