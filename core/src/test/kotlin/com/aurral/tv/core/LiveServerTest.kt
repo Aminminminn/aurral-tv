@@ -91,12 +91,23 @@ class LiveServerTest {
 
     @Test fun `play queue saves and a play is recorded`() = runBlocking {
         val tracks = api.library("artists").artists.first().let { api.artistSongs(it.mbid, it.id) }
-        api.savePlayQueue(tracks.mapNotNull { it.streamPath }, current = 0, positionMs = 1234, device = "Google TV test")
+        api.savePlayQueue(tracks.mapNotNull { it.queuePath }, current = 0, positionMs = 1234, device = "Google TV test")
         val saved = api.playQueue()
         assertEquals("Google TV test", saved?.changedBy)
         assertEquals(1234L, saved?.positionMs)
         api.recordPlay(tracks.first(), System.currentTimeMillis(), "google-tv")
         api.nowPlaying(tracks.first(), tracks.first().durationMs)
+    }
+
+    @Test fun `a queue of playlist songs saves too`() = runBlocking {
+        val songs = api.playlists().staticPlaylists.firstNotNullOf { list ->
+            api.playlistJobs(list.id).filter { it.status == "done" }.map { it.toTrack() }.takeIf { it.size > 1 }
+        }
+        api.savePlayQueue(songs.mapNotNull { it.queuePath }, current = 1, positionMs = 2345, device = "Playlist test")
+        val saved = api.playQueue()
+        assertEquals("Playlist test", saved?.changedBy)
+        assertEquals(songs.map { it.title }, saved?.tracks?.map { it.title })
+        assertEquals(1, saved?.currentIndex)
     }
 
     @Test fun `playlists, discover and activity read`() = runBlocking {

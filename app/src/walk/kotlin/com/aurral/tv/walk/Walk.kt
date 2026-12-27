@@ -2,6 +2,8 @@ package com.aurral.tv.walk
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.os.Debug
@@ -19,6 +21,7 @@ import java.util.Random
  *
  *     adb shell am instrument -w -e keys "D4@500 R8@300" <package>/com.aurral.tv.walk.Walk
  *     adb shell am instrument -w -e random 400 -e seed 7 <package>/com.aurral.tv.walk.Walk
+ *     adb shell am instrument -w -e clip '北の星' <package>/com.aurral.tv.walk.Walk
  *
  * Only in builds made with -Pwalk. Needs `setprop log.tag.AurralFocus DEBUG`.
  */
@@ -39,6 +42,12 @@ class Walk : Instrumentation() {
         pause(args.getString("wait")?.toLong() ?: 6_000)
         val result = Bundle()
         val said = runCatching {
+            // Text that adb can't type, such as Japanese, to paste into a field.
+            args.getString("clip")?.let { text ->
+                val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
+                runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("walk", text)) }
+                return@runCatching "on the clipboard: ${text.length} characters"
+            }
             args.getString("random")?.let { return@runCatching random(it.toInt(), args.getString("seed")?.toLong() ?: 1) }
             args.getString("before")?.let { keys(it) }
             // What came before doesn't count.

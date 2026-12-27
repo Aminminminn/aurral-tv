@@ -154,7 +154,7 @@ fun NowPlayingScreen() {
     val inMenu = menu.isOpen
 
     // The controls go once the remote is left alone, and with them the top bar, which gives focus back first.
-    LaunchedEffect(controls, presses, panel, inMenu, player.playRequested) {
+    LaunchedEffect(controls, presses, bar.presses, panel, inMenu, player.playRequested) {
         if (!controls || panel != Panel.None || inMenu || !player.playRequested) return@LaunchedEffect
         delay(CONTROLS_MS)
         playFocus.askUntilTaken()
@@ -170,7 +170,7 @@ fun NowPlayingScreen() {
     // Nor over lyrics, which are meant to be read.
     KeepScreenOn(if (panel == Panel.Lyrics) settings.keepScreenOnWithLyrics else watching && player.underWay)
     // Play or pause from a phone brings the player back too, as the remote's buttons do.
-    LaunchedEffect(watching, idleAfter, presses, player.playRequested) {
+    LaunchedEffect(watching, idleAfter, presses, bar.presses, player.playRequested) {
         idle = false
         if (!watching) return@LaunchedEffect
         delay(idleAfter * 1_000L)
@@ -645,7 +645,7 @@ private fun QueuePanel() {
     var moving by remember { mutableStateOf<String?>(null) }
     // Whether OK went down since the move began: its release then ends the move.
     var pressed by remember { mutableStateOf(false) }
-    // The song to put focus on after a change to the queue.
+    // The song to put focus on after a change to the queue, or NOW.
     var focusId by remember { mutableStateOf<String?>(null) }
     val rowFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { currentFocus.askUntilTaken() }
@@ -661,6 +661,8 @@ private fun QueuePanel() {
             if (state.layoutInfo.visibleItemsInfo.none { it.index == row(at) }) state.scrollToItem((row(at) - 1).coerceAtLeast(0))
             rowFocus.askUntilTaken()
         } else {
+            withFrameNanos {}
+            if (state.layoutInfo.visibleItemsInfo.none { it.index == 0 }) state.scrollToItem(0)
             currentFocus.askUntilTaken()
         }
         focusId = null
@@ -706,7 +708,7 @@ private fun QueuePanel() {
                         if (upcoming > 0) {
                             ActionButton("Clear", null, {
                                 menu.show(if (upcoming == 1) "Clear the song up next?" else "Clear the $upcoming songs up next?", listOf(
-                                    MenuItem("Clear", Icons.Close) { currentFocus.tryRequest(); player.clearUpcoming() },
+                                    MenuItem("Clear", Icons.Close) { focusId = NOW; player.clearUpcoming() },
                                     MenuItem("Cancel", null) {},
                                 ))
                             }, height = 24.dp, focusKey = "np:q:clear")
@@ -722,10 +724,10 @@ private fun QueuePanel() {
                         track,
                         playing = false,
                         held = held,
-                        onClick = { player.skipTo(index); currentFocus.tryRequest() },
+                        onClick = { player.skipTo(index); focusId = NOW },
                         onMore = {
                             menu.show(track.title, listOfNotNull(
-                                MenuItem("Play now", Icons.Play) { player.skipTo(index) },
+                                MenuItem("Play now", Icons.Play) { player.skipTo(index); focusId = NOW },
                                 MenuItem("Play next", Icons.PlayNext) { player.move(index, player.index + 1); focusId = id }.takeIf { place > 0 },
                                 MenuItem("Move", Icons.Sort) { pressed = false; moving = id }.takeIf { upcoming > 1 },
                                 MenuItem("Remove from queue", Icons.Close) {
@@ -759,6 +761,9 @@ private fun QueuePanel() {
     }
 }
 
+/** In place of a queue entry: the song playing, whichever that is. */
+private const val NOW = "now"
+
 @Composable
 private fun QueueRow(track: Track, playing: Boolean, onClick: () -> Unit, onMore: (() -> Unit)?, focusKey: String, modifier: Modifier = Modifier, held: Boolean = false) {
     val player = LocalPlayer.current
@@ -774,7 +779,7 @@ private fun QueueRow(track: Track, playing: Boolean, onClick: () -> Unit, onMore
             }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleSmall, color = if (playing) AurralColors.Brand else AurralColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (held) "▲ ▼ to move, OK to drop" else track.artist, style = MaterialTheme.typography.bodyMedium, color = if (held) AurralColors.Brand else AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (held) "▲ ▼ moves, OK drops" else track.artist, style = MaterialTheme.typography.bodyMedium, color = if (held) AurralColors.Brand else AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

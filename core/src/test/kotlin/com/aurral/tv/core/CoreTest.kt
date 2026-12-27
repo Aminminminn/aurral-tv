@@ -171,6 +171,9 @@ class TrackMappingTest {
         val done = PlaylistJob(id = "a b", trackName = "Fern", artistName = "Mira", status = "done").toTrack(recordHistory = false)
         assertEquals("/playlists/stream/a%20b", done.streamPath)
         assertFalse(done.reportPlays)
+        // The server knows a song of its Library in a saved queue by its Library path only.
+        assertEquals(done.streamPath, done.queuePath)
+        assertEquals("/library/stream/7/12", done.copy(libraryTrackId = "12", libraryAlbumId = "7").queuePath)
         val saved = PlaylistJob(id = "x", trackName = "T", artistName = "A", status = "saved", albumMbid = "rg").toTrack()
         assertNull(saved.streamPath)
         assertEquals("/api/playlists/stream/x", saved.previewUrl)

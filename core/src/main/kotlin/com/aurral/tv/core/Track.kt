@@ -45,6 +45,15 @@ data class Track(
     val isPreview: Boolean get() = streamPath == null
     val isPlayable: Boolean get() = streamPath != null || previewUrl != null
 
+    /**
+     * How a saved queue names the song. The server can't place a playlist song it
+     * already had in its Library by its playlist path, only by its Library path.
+     */
+    val queuePath: String?
+        get() = streamPath?.let { path ->
+            if (libraryTrackId != null && libraryAlbumId != null) "/library/stream/${urlSegment(libraryAlbumId)}/${urlSegment(libraryTrackId)}" else path
+        }
+
     /** The Library album the song is played from, which a saved queue gives only in the path. */
     val playedFromAlbumId: String? get() = libraryAlbumId ?: streamPath?.let { LIBRARY_STREAM.find(it) }?.let { decodeSegment(it.groupValues[1]) }
 }

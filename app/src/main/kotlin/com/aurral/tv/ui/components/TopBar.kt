@@ -58,6 +58,10 @@ class BarState {
     /** Set by a page that fills the screen, as Now Playing does at rest. */
     var hidden by mutableStateOf(false)
 
+    /** Counts key presses in the bar, for a page that hides it when the remote is left alone. */
+    var presses by mutableIntStateOf(0)
+        internal set
+
     internal val tabs = BarTab.entries.associateWith { FocusRequester() }
 
     /** Moves focus to the tab of [section]. */
@@ -91,7 +95,10 @@ fun TopBar(
                 .fillMaxWidth()
                 .height(BarBottom)
                 .onFocusChanged { state.hasFocus = it.hasFocus }
-                .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onDown() }
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) state.presses++
+                    it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onDown()
+                }
                 .focusProperties {
                     onEnter = {
                         if (requestedFocusDirection == FocusDirection.Up && state.focus(section)) cancelFocusChange()

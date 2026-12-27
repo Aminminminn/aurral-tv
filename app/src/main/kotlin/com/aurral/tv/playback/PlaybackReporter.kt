@@ -3,6 +3,7 @@ package com.aurral.tv.playback
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 import com.aurral.tv.AurralTvApp
 import com.aurral.tv.core.AurralApi
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlayer) : Player.Listener {
     private var tracker = PlayTracker()
     private var seeked = false
+    private var edited = false
     private var ticker: Job? = null
     private var ticks = 0
     private var seconds = 0
@@ -77,6 +79,7 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
     private fun tick() {
         // Any the server couldn't take earlier, also while paused.
         if (++seconds % 30 == 0) app.sendPlays()
+        if (edited) saveQueue()
         if (!player.isPlaying) return
         val track = MediaItems.track(player.currentMediaItem) ?: return
         val durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
@@ -100,12 +103,13 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
     }
 
     private fun saveQueue() {
+        edited = false
         val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         if (items.isEmpty()) return
         val tracks = items.map { MediaItems.track(it) }
-        val current = tracks.getOrNull(player.currentMediaItemIndex)?.streamPath ?: return
-        val paths = tracks.mapNotNull { it?.streamPath }
-        val index = tracks.take(player.currentMediaItemIndex).count { it?.streamPath != null }
+        val current = tracks.getOrNull(player.currentMediaItemIndex)?.queuePath ?: return
+        val paths = tracks.mapNotNull { it?.queuePath }
+        val index = tracks.take(player.currentMediaItemIndex).count { it?.queuePath != null }
         val position = player.currentPosition
         if (paths.getOrNull(index) != current) return
         val session = app.store.session.value
@@ -118,6 +122,11 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
         if (mediaItem != null) currentOwner()?.let { owner = it }
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) saveQueue()
         extendWithRadio()
+    }
+
+    /** Songs added, moved or removed: saved with the next tick, once for a run of changes. */
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) edited = true
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
