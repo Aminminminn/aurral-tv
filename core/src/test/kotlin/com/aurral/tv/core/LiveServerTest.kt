@@ -110,6 +110,13 @@ class LiveServerTest {
         assertEquals(1, saved?.currentIndex)
     }
 
+    @Test fun `an album asked for by voice knows its artist, and plays in order`() = runBlocking {
+        val album = api.library("albums", pageSize = 100).albums.first { it.artistId != null }
+        val found = api.findToPlay(VoiceRequest(album.displayTitle, album.albumArtist, VoiceKind.ALBUM, spoken = album.displayTitle))!!
+        assertEquals(setOf(album.artistId), found.tracks.map { it.libraryArtistId }.toSet())
+        assertEquals(api.albumTracks(album.id).inAlbumOrder(album.id).filter { it.available }.map { it.id }, found.tracks.map { it.libraryTrackId })
+    }
+
     @Test fun `playlists, discover and activity read`() = runBlocking {
         val status = api.playlists()
         status.staticPlaylists.firstOrNull()?.let { playlist ->

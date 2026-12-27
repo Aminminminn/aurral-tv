@@ -131,7 +131,7 @@ suspend fun AurralApi.findToPlay(request: VoiceRequest): VoiceResult? {
             val artist = match.artist
             VoiceResult(artist.name, artistSongs(artist.id.takeIf { artist.hasMbid }, artist.libraryId))
         }
-        is VoiceMatch.Album -> VoiceResult(match.album.title, albumTracks(match.album.libraryId).map { it.toTrack(albumId = match.album.libraryId).copy(album = match.album.title) })
+        is VoiceMatch.Album -> VoiceResult(match.album.title, albumSongs(match.album.libraryId).map { it.copy(album = match.album.title) })
         is VoiceMatch.Song -> VoiceResult(match.track.title, listOf(match.track.toTrack()))
         is VoiceMatch.Playlist -> VoiceResult(match.playlist.name, playlistJobs(match.playlist.id).map { it.toTrack() })
         null -> if (request.kind == VoiceKind.ANY && request.by == null) genre(request.name) else null

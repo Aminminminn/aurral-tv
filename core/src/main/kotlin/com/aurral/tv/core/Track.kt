@@ -264,6 +264,20 @@ suspend fun AurralApi.artistSongs(mbid: String?, libraryId: String?): List<Track
         .filter { it.isPlayable }
 }
 
+/** By disc, then track number, on this album. */
+fun List<LibTrack>.inAlbumOrder(albumId: String): List<LibTrack> = sortedWith(
+    compareBy<LibTrack>(
+        { track -> track.albums.firstOrNull { it.albumId == albumId }?.discNumber ?: 1 },
+        { track -> track.albums.firstOrNull { it.albumId == albumId }?.trackNumber ?: Int.MAX_VALUE },
+    ),
+)
+
+/** An album's songs, for when only its ID is known. The songs don't say who their Library artist is; the album does. */
+suspend fun AurralApi.albumSongs(albumId: String): List<Track> {
+    val album = album(albumId)
+    return albumTracks(albumId).inAlbumOrder(albumId).map { it.toTrack(album, albumId) }
+}
+
 /** The page's songs as tracks, each with its album (and so its artwork) from the same page. */
 fun LibraryPage.toTracks(): List<Track> {
     val byId = albums.associateBy { it.id }

@@ -19,3 +19,4 @@ build/
 # Names the owner's server and devices
 /SPEC.md
 __pycache__/
+/testserver/relay.down

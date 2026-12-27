@@ -1,19 +1,19 @@
 package com.aurral.tv.ui.screens
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
 import com.aurral.tv.core.LibAlbum
-import com.aurral.tv.core.LibTrack
 import com.aurral.tv.core.ReleaseGroupDetails
 import com.aurral.tv.core.Session
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.favoriteEntityId
+import com.aurral.tv.core.inAlbumOrder
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.*
 import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import androidx.compose.ui.unit.dp
 
 @Composable
 fun AlbumScreen(route: Route.Album) {
@@ -25,14 +25,6 @@ fun AlbumScreen(route: Route.Album) {
 }
 
 private data class LoadedAlbum(val album: LibAlbum?, val tracks: List<Track>)
-
-/** Sorts by disc, then track number, on this album. */
-private fun List<LibTrack>.inAlbumOrder(albumId: String) = sortedWith(
-    compareBy<LibTrack>(
-        { track -> track.albums.firstOrNull { it.albumId == albumId }?.discNumber ?: 1 },
-        { track -> track.albums.firstOrNull { it.albumId == albumId }?.trackNumber ?: Int.MAX_VALUE },
-    ),
-)
 
 @Composable
 private fun LibraryAlbum(albumId: String, route: Route.Album) {

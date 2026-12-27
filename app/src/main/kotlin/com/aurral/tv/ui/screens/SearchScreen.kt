@@ -1,7 +1,5 @@
 package com.aurral.tv.ui.screens
 
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,13 +14,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import com.aurral.tv.ui.components.Text
 import com.aurral.tv.core.BrowseCategory
 import com.aurral.tv.core.CatalogAlbum
 import com.aurral.tv.core.CatalogArtist
@@ -34,12 +33,14 @@ import com.aurral.tv.core.LibrarySearchArtist
 import com.aurral.tv.core.LibrarySearchPlaylist
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.VoiceRequest
+import com.aurral.tv.core.albumSongs
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.friendly
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.*
 import com.aurral.tv.ui.components.*
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.ui.nav.Route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -342,7 +343,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv
                     MediaCard(
                         album.title, album.artistName, album.coverUrl, { nav.push(album.route()) },
                         onLongClick = {
-                            actions.collectionMenu(album.title, load = { api -> api.albumTracks(album.libraryId).map { it.toTrack(albumId = album.libraryId) } })
+                            actions.collectionMenu(album.title, load = { api -> api.albumSongs(album.libraryId) })
                         },
                         focusKey = "search:album:${album.libraryId}",
                     )

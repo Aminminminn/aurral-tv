@@ -18,7 +18,7 @@ It is a fork of [Aurral TV by hjman65](https://github.com/hjman65/Aurral-Google-
 | **Up** from the first row | To the top bar: Home, Search, Library, settings, and who is listening |
 | **Play/Pause** | On every page and in the background. With nothing in the queue, it carries on where you left off on any device |
 | **Fast forward / Rewind** | Next and previous song |
-| **Any button** on Now Playing | Shows the controls. **Up** from the buttons is the progress bar, where **Left** and **Right** seek |
+| **Any button** on Now Playing | Shows the controls. The progress bar is to the right of Play/Pause; on it, **Left** and **Right** seek |
 | **OK** on a line of the lyrics | Jumps to it |
 
 ## Building
@@ -80,6 +80,7 @@ python testserver/setup.py                                         # the account
 - `AURRAL_TAG=nightly` before `docker compose` runs another version of the server.
 - `setup.py` pauses the server's downloads. Otherwise, saving a chart playlist or requesting an album would really download it.
 - For a TV to reach it: `adb reverse tcp:3101 tcp:3101`, then `localhost:3101` as the address in the app.
+- `testserver/relay.py` stands in for a server that goes away, to see how the app copes.
 - `docker compose -f testserver/compose.yml down -v` removes it all.
 
 `LiveServerTest` runs against it with `AURRAL_TEST_URL=http://localhost:3101`, `AURRAL_TEST_USER=tvtest` and `AURRAL_TEST_PASSWORD=tvtest-1234`. Never point it at a real account: it records a play and overwrites the saved queue.
