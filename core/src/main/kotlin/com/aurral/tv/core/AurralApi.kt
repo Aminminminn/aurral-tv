@@ -393,7 +393,7 @@ class AurralApi(
             buildJsonObject { put("mbids", buildJsonArray { releaseGroupMbids.take(100).forEach { add(JsonPrimitive(it)) } }) },
         )
 
-    /** Every playable Library track by an artist, album by album. Takes an MBID or a Library id. */
+    /** Every playable Library track by an artist, album by album. Takes an MBID only; [artistSongs] is for any artist. */
     suspend fun artistQueue(artistRef: String): List<QueueTrack> =
         get<QueueTracksResponse>("library/artists/${urlSegment(artistRef)}/queue").tracks
 

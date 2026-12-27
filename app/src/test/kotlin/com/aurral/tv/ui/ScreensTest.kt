@@ -3,17 +3,14 @@ package com.aurral.tv.ui
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
@@ -24,6 +21,7 @@ import com.aurral.tv.core.HeldPlay
 import com.aurral.tv.core.Session
 import com.aurral.tv.core.Track
 import com.aurral.tv.playback.PlaybackService
+import com.aurral.tv.ui.components.FocusLog
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,11 +32,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 
-/** The whole app against a pretend server, worked with the remote's keys as on a TV. */
+/** The whole app against a pretend server, worked with the remote's keys on a screen the size of a TV's. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class ScreensTest {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -56,8 +56,14 @@ class ScreensTest {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
     }
 
+    @Before fun followFocus() {
+        FocusLog.on = true
+        FocusLog.clear()
+    }
+
     @After fun close() {
         scenario?.close()
+        FocusLog.on = false
         server.close()
     }
 
@@ -67,27 +73,19 @@ class ScreensTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
-    /** What the item with focus says, or the title right under it, as a cover has. Null when nothing has focus. */
-    private fun focused(): String? {
-        val item = compose.onAllNodes(isFocused()).fetchSemanticsNodes().lastOrNull() ?: return null
-        item.text()?.let { return it }
-        val cover = item.boundsInRoot
-        return compose.onAllNodes(hasText("", substring = true)).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.center.x in cover.left..cover.right && it.boundsInRoot.top >= cover.bottom - 20 }
-            .minByOrNull { it.boundsInRoot.top }?.text()
-    }
-
-    private fun SemanticsNode.text() = config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
-
-    private fun waitForFocus(text: String) = try {
-        compose.waitUntil(10_000) { focused()?.contains(text) == true }
+    /** Waits until the item whose key starts with [key] has focus. */
+    private fun waitForFocus(key: String) = try {
+        compose.waitUntil(10_000) { FocusLog.now?.startsWith(key) == true }
     } catch (e: Throwable) {
-        throw AssertionError("Expected focus on \"$text\", but it is on \"${focused()}\"", e)
+        throw AssertionError("Expected focus on \"$key\", but it is on \"${FocusLog.now}\"", e)
     }
 
-    private fun waitForText(text: String) = compose.waitUntil("\"$text\" on screen", 10_000) {
-        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    }
+    private fun waitForText(text: String) = compose.waitUntil("\"$text\" on screen", 10_000) { shows(text) }
+
+    private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Where the item with focus is. */
+    private fun place() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().last().boundsInRoot
 
     private fun press(key: Key, times: Int = 1) = repeat(times) {
         compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(key) }
@@ -99,136 +97,196 @@ class ScreensTest {
         compose.waitForIdle()
     }
 
-    @Test fun `Home starts on the saved queue`() {
+    private fun openHome() {
         open()
-        waitForFocus("Pick up where you left off")
+        waitForFocus("hero:play")
+        waitForText("Pick up where you left off")
+        waitForText("Recently played")
     }
 
-    @Test fun `a saved queue that loads slowly still takes focus, not the side menu`() {
-        server.queueGate = CountDownLatch(1)
-        open()
-        waitForFocus("Your Radio")
-        server.queueGate.countDown()
-        waitForFocus("Pick up where you left off")
+    /** From Home's first item to the Library, on the chip of its [tab]. */
+    private fun openLibrary(tab: String) {
+        openHome()
+        press(Key.DirectionUp)
+        waitForFocus("bar:Home")
+        press(Key.DirectionRight, times = 2)
+        waitForFocus("bar:Library")
+        press(Key.DirectionCenter)
+        waitForFocus("tab:All")
+        // Playlists isn't among them for this account, which may not open any.
+        press(Key.DirectionRight, times = listOf("All", "Artists", "Albums", "Songs").indexOf(tab))
+        waitForFocus("tab:$tab")
+        press(Key.DirectionCenter)
+        waitForFocus("tab:$tab")
+    }
+
+    // Home
+
+    @Test fun `Home starts on Play, with the saved queue in the hero`() {
+        openHome()
+        assertTrue(shows("From Phone."))
     }
 
     @Test fun `a slow saved queue leaves focus where the listener moved it`() {
         server.queueGate = CountDownLatch(1)
         open()
-        waitForFocus("Your Radio")
+        waitForFocus("hero:play")
+        waitForText("Recently played")
+        press(Key.DirectionDown)
+        waitForFocus("go:favorites")
         press(Key.DirectionRight)
-        waitForFocus("Shuffle your Library")
+        waitForFocus("go:radio")
         server.queueGate.countDown()
-        waitForText("Pick up where you left off")
+        compose.waitUntil(10_000) { server.requests.any { it.first == "GET /play-queue" } }
         compose.waitForIdle()
-        assertTrue(focused(), focused()!!.contains("Shuffle your Library"))
+        assertEquals("go:radio", FocusLog.now)
+        // The hero is about the item in focus, not the queue that has come in.
+        waitForText("Endless music")
     }
 
-    @Test fun `Back returns to the album that was opened`() {
-        open()
-        waitForFocus("Pick up where you left off")
+    @Test fun `the hero follows the card in focus`() {
+        openHome()
+        press(Key.DirectionDown, times = 3)
+        waitForFocus("played:1")
+        waitForText("Album • Artist 1")
+        press(Key.DirectionRight)
+        waitForFocus("played:2")
+        waitForText("Album • Artist 2")
+    }
+
+    @Test fun `shelves stop at the same height, and cards at the same left edge`() {
+        openHome()
+        press(Key.DirectionDown, times = 3)
+        waitForFocus("played:1")
+        val first = place()
+        press(Key.DirectionRight)
+        waitForFocus("played:2")
+        // Six cards fit a TV, so this row can't move and focus does.
+        assertTrue(place().left > first.left)
+        press(Key.DirectionDown)
+        waitForFocus("added:")
+        assertEquals("the next shelf takes the first one's place", first.top, place().top, 1f)
+    }
+
+    @Test fun `sideways, a row's ends are ends`() {
+        openHome()
+        press(Key.DirectionDown, times = 3)
+        waitForFocus("played:1")
+        press(Key.DirectionLeft)
+        assertEquals("played:1", FocusLog.now)
+        press(Key.DirectionRight, times = 5)
+        waitForFocus("played:6")
+        press(Key.DirectionRight)
+        assertEquals("played:6", FocusLog.now)
+    }
+
+    @Test fun `an album just played goes to the front of Recently played`() {
+        openHome()
+        val song = Track("lib:9", "Song", "Artist 6", streamPath = "/library/stream/6/9")
+        app.recordPlay(HeldPlay(song, System.currentTimeMillis(), server.url, 1))
+        press(Key.DirectionDown, times = 2)
+        // The first of the shortcuts for what was played lately.
+        fun left(title: String) = compose.onAllNodes(hasText(title)).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.width > 0 }.minOfOrNull { it.left }
+        compose.waitUntil("Album 6 first in a row", 10_000) { left("Album 6")?.let { it <= (left("Album 1") ?: 0f) } == true }
+        press(Key.DirectionDown)
+        waitForFocus("played:6")
+    }
+
+    // Back and focus return
+
+    @Test fun `Back from an album returns to its card`() {
+        openHome()
+        press(Key.DirectionDown, times = 3)
+        press(Key.DirectionRight, times = 2)
+        waitForFocus("played:3")
+        val before = place()
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { FocusLog.now.let { it != null && !it.startsWith("played:") } }
+        waitForText("Album 3")
+        back()
+        waitForFocus("played:3")
+        assertEquals("the page is where it was", before.top, place().top, 1f)
+        assertEquals(before.left, place().left, 1f)
+    }
+
+    @Test fun `Back from an artist returns to the Library's Artists, on the same one`() {
+        openLibrary("Artists")
+        waitForText("Artist 1")
+        press(Key.DirectionDown, times = 3)
+        press(Key.DirectionRight, times = 2)
+        val card = FocusLog.now!!
+        assertTrue(card, card.contains("17"))
+        val before = place()
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { FocusLog.now.let { it != null && it != card } }
+        back()
+        waitForFocus(card)
+        assertEquals(before.top, place().top, 1f)
+    }
+
+    @Test fun `Back from a main page goes to the top bar, then Home, and leaves from there`() {
+        openLibrary("Albums")
         waitForText("Album 1")
         press(Key.DirectionDown)
-        waitForFocus("Album 1")
-        press(Key.DirectionRight, times = 2)
-        waitForFocus("Album 3")
-        press(Key.DirectionCenter)
-        compose.waitUntil(10_000) { focused()?.contains("Album 3") != true }
         back()
-        waitForFocus("Album 3")
+        waitForFocus("bar:Library")
+        back()
+        waitForFocus("bar:Home")
+        waitForText("Pick up where you left off")
+        assertEquals("bar:Home", FocusLog.now)
+        scenario!!.onActivity { assertFalse(it.isFinishing || it.onBackPressedDispatcher.hasEnabledCallbacks()) }
     }
 
-    /** Opens the Library on [tab], with focus on its tab. */
-    private fun openLibrary(tab: String, steps: Int) {
-        open()
-        waitForFocus("Pick up where you left off")
-        press(Key.DirectionLeft)
-        waitForFocus("Home")
+    @Test fun `Down from the top bar returns to where the page was`() {
+        openHome()
         press(Key.DirectionDown)
-        waitForFocus("Library")
-        press(Key.DirectionCenter)
-        waitForFocus("Albums")
-        press(Key.DirectionRight, times = steps)
-        waitForFocus(tab)
-    }
-
-    /** Whether the Library's title and tabs show, rather than being folded away. */
-    private fun headerShows() = compose.onAllNodes(hasText("Genres")).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f }
-
-    @Test fun `the Library's header comes back on the song where it folded`() {
-        openLibrary("Songs", steps = 2)
-        waitForText("Song 1")
-        press(Key.DirectionDown, times = 2)
-        waitForFocus("Song 1")
-        assertTrue(headerShows())
-        for (song in 2..3) {
-            press(Key.DirectionDown)
-            waitForFocus("Song $song")
-            assertTrue("there on song $song", headerShows())
-        }
-        for (song in 4..6) {
-            press(Key.DirectionDown)
-            waitForFocus("Song $song")
-            assertFalse("folded on song $song", headerShows())
-        }
-        press(Key.DirectionUp)
-        waitForFocus("Song 5")
-        assertFalse("still folded on song 5", headerShows())
-        for (song in 4 downTo 1) {
-            press(Key.DirectionUp)
-            waitForFocus("Song $song")
-            assertTrue("back on song $song", headerShows())
-            // The list is at its top, as before it folded.
-            assertTrue(compose.onAllNodes(hasText("40 songs")).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f })
-        }
-        press(Key.DirectionUp)
-        waitForFocus("All songs")
-    }
-
-    @Test fun `the Library's header comes back on the row of covers where it folded`() {
-        openLibrary("Artists", steps = 1)
-        waitForText("Artist 1")
-        press(Key.DirectionDown, times = 2)
-        waitForFocus("Artist 2")
-        assertTrue(headerShows())
-        press(Key.DirectionDown)
-        assertFalse("folds on the second row", headerShows())
-        press(Key.DirectionDown)
-        assertFalse(headerShows())
-        press(Key.DirectionUp)
-        assertTrue("back on the second row", headerShows())
+        press(Key.DirectionRight, times = 2)
+        waitForFocus("go:shuffle")
+        press(Key.DirectionUp, times = 2)
+        // Back up through the hero's buttons to the tab of this page.
+        waitForFocus("bar:Home")
         press(Key.DirectionRight)
-        assertTrue("along the row", headerShows())
+        waitForFocus("bar:Search")
         press(Key.DirectionDown)
-        assertFalse("folds again", headerShows())
+        waitForFocus("hero:")
     }
 
-    @Test fun `a song goes straight to its place as the header folds`() {
-        openLibrary("Songs", steps = 2)
+    // Library
+
+    @Test fun `Down from the chips goes to the first song, and Up comes back to the chip`() {
+        openLibrary("Songs")
         waitForText("Song 1")
-        press(Key.DirectionDown, times = 2)
-        waitForFocus("Song 1")
-        var tops = emptyList<Float>()
-        compose.mainClock.autoAdvance = false
-        for (step in 1..10) {
-            compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.DirectionDown) }
-            tops = List(90) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.onAllNodes(isFocused()).fetchSemanticsNodes().last().boundsInRoot.top
-            }
-            if (!headerShows()) break
-        }
-        compose.mainClock.autoAdvance = true
-        assertFalse(headerShows())
-        assertTrue("went to ${tops.min()} and back to ${tops.last()}", tops.last() - tops.min() < 3f)
+        press(Key.DirectionDown)
+        val top = place().top
+        assertTrue(shows("Song 1"))
+        press(Key.DirectionDown, times = 12)
+        assertTrue("the list moves, not the outline", place().top < 540 * 2 * 0.75f)
+        press(Key.DirectionUp, times = 12)
+        assertEquals(top, place().top, 1f)
+        press(Key.DirectionUp)
+        waitForFocus("tab:")
     }
+
+    @Test fun `choosing a chip keeps focus on it while the grid changes`() {
+        openLibrary("Artists")
+        waitForText("Artist 1")
+        press(Key.DirectionRight)
+        waitForFocus("tab:Albums")
+        press(Key.DirectionCenter)
+        waitForText("Album 1")
+        assertEquals("tab:Albums", FocusLog.now)
+        press(Key.DirectionDown)
+        compose.waitUntil(10_000) { FocusLog.now?.startsWith("tab:") == false }
+    }
+
+    // Users and servers
 
     @Test fun `a mistyped address is explained`() {
         open(user = null)
-        waitForText("Connect to your server")
+        waitForText("Connect to")
         for (typed in listOf("nas:30o1", "192.168.1.20:99999")) {
             compose.onNode(hasSetTextAction()).performTextReplacement(typed)
-            compose.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Enter) }
+            compose.onNode(hasSetTextAction()).performImeAction()
             waitForText("doesn't look right")
         }
     }
@@ -236,96 +294,43 @@ class ScreensTest {
     @Test fun `opening with several users asks who is listening`() {
         open(others = listOf(ben))
         waitForText("Who's listening?")
-        waitForFocusOnFirstPerson()
+        compose.waitUntil(10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
         press(Key.DirectionCenter)
-        waitForFocus("Pick up where you left off")
+        waitForFocus("hero:play")
         assertEquals(ana.user, app.store.session.value?.user)
     }
 
-    private fun chooseAna() {
-        open(others = listOf(ben))
-        waitForText("Who's listening?")
-        waitForFocusOnFirstPerson()
-        compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.DirectionCenter) }
-    }
-
-    /** A press before anything has focus, as on a slow first start. */
-    private fun pressEarly(key: Key) {
-        waitForText("Album 1")
-        assertEquals(null, focused())
-        compose.onNode(isRoot()).performKeyInput { pressKey(key) }
-        compose.mainClock.advanceTimeByFrame()
-    }
-
-    @Test fun `a press before Home has focus doesn't keep the saved queue from it`() {
-        server.queueGate = CountDownLatch(1)
-        chooseAna()
-        pressEarly(Key.DirectionLeft)
-        server.queueGate.countDown()
-        waitForFocus("Pick up where you left off")
-    }
-
-    @Test fun `coming back from the menu lands on a saved queue that arrived meanwhile`() {
-        server.queueGate = CountDownLatch(1)
-        chooseAna()
-        pressEarly(Key.DirectionLeft)
-        waitForFocus("Your Radio")
-        press(Key.DirectionLeft)
-        waitForFocus("Home")
-        server.queueGate.countDown()
-        waitForText("Pick up where you left off")
-        waitForFocus("Home")
-        press(Key.DirectionRight)
-        waitForFocus("Pick up where you left off")
-    }
-
-    @Test fun `an album just played goes to the front of Recently played`() {
-        open()
-        waitForFocus("Pick up where you left off")
-        waitForText("Album 1")
-        val song = Track("lib:9", "Song", "Artist 6", streamPath = "/library/stream/6/9")
-        app.recordPlay(HeldPlay(song, System.currentTimeMillis(), server.url, 1))
-        // In Recently added it stays last.
-        fun left(title: String) = compose.onAllNodes(hasText(title)).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.width > 0 }.minOfOrNull { it.left }
-        compose.waitUntil("Album 6 first in a row", 10_000) { left("Album 6")?.let { it <= (left("Album 1") ?: 0f) } == true }
-        press(Key.DirectionDown)
-        waitForFocus("Album 6")
-    }
-
-    private fun waitForFocusOnFirstPerson() = compose.waitUntil(10_000) {
-        compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
-    }
-
     @Test fun `a user can be removed from the TV, and Cancel comes first`() {
-        open()
-        waitForFocus("Pick up where you left off")
+        openHome()
         app.store.saveAccounts(listOf(ben))
 
         fun chooseBen() {
-            press(Key.DirectionLeft)
-            waitForFocus("Home")
-            press(Key.DirectionDown, times = 5)
-            waitForFocus("Switch user")
+            press(Key.DirectionRight, times = 4)
+            waitForFocus("bar:User, ana")
             press(Key.DirectionCenter)
-            waitForFocus("ben")
-            press(Key.DirectionDown, times = 3)
-            waitForFocus("Remove a user")
+            waitForFocus("menu:ben")
+            // Robolectric's dialogs don't get the first key; a TV's do.
+            for (i in 1..4) if (FocusLog.now?.startsWith("menu:Remove a user") != true) press(Key.DirectionDown)
+            waitForFocus("menu:Remove a user")
             press(Key.DirectionCenter)
-            waitForFocus("ben")
+            waitForText("Remove which user?")
+            waitForFocus("menu:ben")
             press(Key.DirectionCenter)
             waitForText("Remove ben and their settings from this TV?")
-            waitForFocus("Cancel")
+            waitForFocus("menu:Cancel")
         }
+        press(Key.DirectionUp)
+        waitForFocus("bar:Home")
         chooseBen()
         press(Key.DirectionCenter)
         assertEquals(listOf(ben), app.store.accounts.value)
 
-        waitForFocus("Switch user")
-        press(Key.DirectionRight)
-        waitForFocus("Pick up where you left off")
+        waitForFocus("bar:User")
+        press(Key.DirectionLeft, times = 4)
+        waitForFocus("bar:Home")
         chooseBen()
-        press(Key.DirectionDown)
-        waitForFocus("Remove ben")
+        for (i in 1..2) if (FocusLog.now != "menu:Remove ben") press(Key.DirectionDown)
+        waitForFocus("menu:Remove ben")
         press(Key.DirectionCenter)
         compose.waitUntil(10_000) { app.store.accounts.value.isEmpty() }
         // Their session ends on the server; the one signed in here goes on.

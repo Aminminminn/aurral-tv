@@ -233,6 +233,28 @@ fun CatalogTrack.toTrack(): Track = Track(
     reportPlays = false,
 )
 
+/**
+ * Every playable song by an artist, album by album. The server has a list of
+ * them, but only for artists with an MBID; for others, such as from files
+ * without MusicBrainz tags, it is put together here.
+ */
+suspend fun AurralApi.artistSongs(mbid: String?, libraryId: String?): List<Track> {
+    if (!mbid.isNullOrBlank()) return artistQueue(mbid).map { it.toTrack() }
+    val id = libraryId ?: return emptyList()
+    val albums = artistAlbums(id).second
+    val order = albums.withIndex().associate { (index, album) -> album.id to index }
+    val songs = mutableListOf<LibTrack>()
+    var page = 1
+    do {
+        val result = library("tracks", page = page++, pageSize = 100, artistId = id, availableOnly = true)
+        songs += result.tracks
+    } while (result.hasMore && result.tracks.isNotEmpty())
+    return songs
+        .sortedWith(compareBy({ order[it.albums.firstOrNull()?.albumId] ?: albums.size }, { it.albums.firstOrNull()?.discNumber ?: 0 }, { it.albums.firstOrNull()?.trackNumber ?: 0 }))
+        .map { song -> song.toTrack(albums.getOrNull(order[song.albums.firstOrNull()?.albumId] ?: -1)) }
+        .filter { it.isPlayable }
+}
+
 /** The page's songs as tracks, each with its album (and so its artwork) from the same page. */
 fun LibraryPage.toTracks(): List<Track> {
     val byId = albums.associateBy { it.id }

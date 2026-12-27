@@ -316,4 +316,23 @@ class ApiClientTest {
         assertEquals("4", reported(song.copy(streamPath = "/library/stream/4/9")))
         assertEquals("null", reported(song.copy(streamPath = "/playlists/stream/5")))
     }
+
+    @Test fun `songs of an artist without an MBID come album by album from the Library`() = runTest {
+        fun song(id: Int, album: Int, number: Int) =
+            """{"id":$id,"title":"Song $id","artistName":"A","available":true,"albums":[{"albumId":$album,"discNumber":1,"trackNumber":$number}],"files":[{"id":$id,"available":true}]}"""
+        server.enqueue(MockResponse(body = """{"kind":"albums","hasMore":false,"albums":[{"id":7,"title":"New"},{"id":3,"title":"Old"}]}"""))
+        server.enqueue(MockResponse(body = """{"kind":"tracks","hasMore":true,"tracks":[${song(1, 3, 2)},${song(2, 7, 1)}]}"""))
+        server.enqueue(MockResponse(body = """{"kind":"tracks","hasMore":false,"tracks":[${song(3, 3, 1)}]}"""))
+        val songs = AurralApi(http, base()).artistSongs(mbid = null, libraryId = "5")
+        assertEquals(listOf("Song 2", "Song 3", "Song 1"), songs.map { it.title })
+        assertEquals(listOf("New", "Old", "Old"), songs.map { it.album })
+        repeat(3) { assertEquals("5", server.takeRequest().url.queryParameter("artistId")) }
+    }
+
+    @Test fun `songs of an artist with an MBID come from the server's own list`() = runTest {
+        server.enqueue(MockResponse(body = """{"tracks":[{"id":"1","title":"Song","streamPath":"/library/stream/1/1"}]}"""))
+        val songs = AurralApi(http, base()).artistSongs(mbid = "f27ec8db-af05-4f36-916e-3d57f91ecf5e", libraryId = "5")
+        assertEquals(listOf("Song"), songs.map { it.title })
+        assertEquals("/api/library/artists/f27ec8db-af05-4f36-916e-3d57f91ecf5e/queue", server.takeRequest().url.encodedPath)
+    }
 }

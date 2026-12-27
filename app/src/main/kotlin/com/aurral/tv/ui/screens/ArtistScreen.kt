@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.aurral.tv.ui.components.Text
+import com.aurral.tv.core.artistSongs
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibArtist
@@ -83,7 +84,7 @@ fun ArtistScreen(route: Route.Artist) {
     val genres = details?.data?.genres?.take(3)?.joinToString(", ")?.replaceFirstChar { it.uppercase() }
     val about = HeroInfo(name, facts("Artist", if (inLibrary) "${albumCount(albums.size)} in your Library" else "Not in your Library", genres), bio, artwork)
     val from = name to artwork
-    val load: suspend (AurralApi) -> List<Track> = { api -> api.artistQueue(mbid ?: libraryId.orEmpty()).map { it.toTrack() } }
+    val load: suspend (AurralApi) -> List<Track> = { api -> api.artistSongs(mbid, libraryId) }
     val player = LocalPlayer.current
     val top = popular?.data.orEmpty().filter { it.isPlayable }.take(5)
     val here = player.current?.let { song -> (libraryId != null && song.libraryArtistId == libraryId) || (mbid != null && song.artistMbid == mbid) } == true

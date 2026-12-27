@@ -74,7 +74,6 @@ fun AppRoot(player: PlayerController, nowPlayingRequests: Int) {
                     CompositionLocalProvider(LocalApi provides currentApi, LocalSession provides signedIn, LocalNavigator provides nav) {
                         val request by app.voiceRequest.collectAsState()
                         val actions = rememberActions()
-    val focusManager = LocalFocusManager.current
                         LaunchedEffect(request) {
                             request?.let(actions::playSpoken)
                             app.voiceRequest.value = null

@@ -70,7 +70,7 @@ class LiveServerTest {
 
     @Test fun `artist queue, radio and search return playable tracks`() = runBlocking {
         val artist = api.library("artists").artists.first()
-        val queue = api.artistQueue(artist.mbid ?: artist.id)
+        val queue = api.artistSongs(artist.mbid, artist.id)
         assertTrue(queue.isNotEmpty())
         val radio = api.radio(trackIds = listOf(queue.first().libraryTrackId!!), limit = 5)
         assertTrue(radio.all { it.streamPath != null })
@@ -90,7 +90,7 @@ class LiveServerTest {
     }
 
     @Test fun `play queue saves and a play is recorded`() = runBlocking {
-        val tracks = api.artistQueue(api.library("artists").artists.first().let { it.mbid ?: it.id }).map { it.toTrack() }
+        val tracks = api.library("artists").artists.first().let { api.artistSongs(it.mbid, it.id) }
         api.savePlayQueue(tracks.mapNotNull { it.streamPath }, current = 0, positionMs = 1234, device = "Google TV test")
         val saved = api.playQueue()
         assertEquals("Google TV test", saved?.changedBy)
@@ -169,8 +169,9 @@ class LiveServerTest {
         val seen = hear { it.text("type") == "player_state" }.getValue("state").jsonObject
         assertEquals(1, seen.getValue("queue").jsonArray.size)
         phone.send("""{"type":"player_command","requestId":"r1","targetClientId":"$id","command":{"type":"seek","position":12.5}}""")
+        // The server may ask for the state or list the players again first.
         var message = asked.poll(5, TimeUnit.SECONDS)
-        if (message == ConnectMessage.StateRequest) message = asked.poll(5, TimeUnit.SECONDS)
+        while (message != null && message !is ConnectMessage.Command) message = asked.poll(5, TimeUnit.SECONDS)
         val command = message as ConnectMessage.Command
         assertEquals(12.5, command.command.position!!, 0.0)
         tv.send(ConnectMessages.result(command, ConnectOutcome.OK))

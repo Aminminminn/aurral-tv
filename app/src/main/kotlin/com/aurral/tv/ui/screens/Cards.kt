@@ -3,6 +3,7 @@ package com.aurral.tv.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import com.aurral.tv.core.artistSongs
 import com.aurral.tv.core.BrowsePlaylistSummary
 import com.aurral.tv.core.Flow
 import com.aurral.tv.core.LibAlbum
@@ -91,7 +92,7 @@ fun LibArtistCard(artist: LibArtist, focusKey: String, modifier: Modifier = Modi
         onLongClick = {
             actions.collectionMenu(
                 artist.displayName,
-                load = { api -> api.artistQueue(artist.mbid ?: artist.id).map { it.toTrack() } },
+                load = { api -> api.artistSongs(artist.mbid, artist.id) },
                 extra = listOf(
                     MenuItem("Start radio", Icons.Radio) {
                         actions.radio(artist.displayName, artists = listOf(RadioArtist(artist.id, artist.mbid, artist.displayName)))

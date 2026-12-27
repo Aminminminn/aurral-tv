@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.runtime.DisposableEffect
 import android.util.Log
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -91,13 +92,17 @@ fun Pressable(
     val longClick by rememberUpdatedState(onLongClick)
     val on by rememberUpdatedState(enabled)
     val press = remember { Press() }
+    if (FocusLog.on && focusKey == null) DisposableEffect(label, focused) {
+        val had = focused
+        if (had) FocusLog.write(label ?: "?", true)
+        onDispose { if (had) FocusLog.write(label ?: "?", false) }
+    }
     Box(
         modifier
             .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier)
             .onFocusChanged {
                 if (it.isFocused != focused) {
                     focused = it.isFocused
-                    if (focusKey == null) FocusLog.write(label ?: "?", focused)
                     if (it.isFocused) onFocused?.invoke() else press.down = false
                 }
             }
@@ -148,7 +153,7 @@ private class Press {
  */
 internal object FocusLog {
     private const val TAG = "AurralFocus"
-    private val on = runCatching { Log.isLoggable(TAG, Log.DEBUG) }.getOrDefault(false)
+    var on = runCatching { Log.isLoggable(TAG, Log.DEBUG) }.getOrDefault(false)
 
     /** What has focus, the latest last: a menu over a page has its own. */
     private val held = ArrayList<String>()
@@ -157,10 +162,14 @@ internal object FocusLog {
     @get:Synchronized
     val now: String? get() = held.lastOrNull()
 
+    /** Forgets what had focus, for the next test. */
+    @Synchronized
+    fun clear() = held.clear()
+
     fun write(key: String, focused: Boolean) {
         if (!on) return
         synchronized(this) {
-            if (key == "menu") held.removeAll { it.startsWith("menu:") } else held.remove(key)
+            held.remove(key)
             if (focused) held.add(key)
         }
         Log.d(TAG, (if (focused) "+" else "-") + key)
