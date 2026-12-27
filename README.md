@@ -47,11 +47,11 @@ keyPassword=...
 ## Installing
 
 1. On the Fire Stick, turn on **Settings → My Fire TV → Developer options → ADB debugging**. (On Google TV: **Settings → System → About**, press OK on the build seven times, then **Developer options → USB** or **Network debugging**.)
-2. On the computer, with `adb` from the Android SDK's `platform-tools`:
+2. Download the APK from the [latest release](https://github.com/Aminminminn/aurral-tv/releases/latest), or build it as above. On the computer, with `adb` from the Android SDK's `platform-tools`:
 
    ```sh
    adb connect <tv-address>:5555
-   adb install -r app/build/outputs/apk/release/app-release.apk
+   adb install -r aurral-tv-1.0.1.apk            # or app/build/outputs/apk/release/app-release.apk
    ```
 
    The first time, the TV asks whether to trust this computer.
