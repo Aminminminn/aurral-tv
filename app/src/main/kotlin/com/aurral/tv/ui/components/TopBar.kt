@@ -83,6 +83,8 @@ fun TopBar(
     state: BarState,
     section: Route,
     onNowPlaying: Boolean,
+    /** Whether [section]'s own page shows, rather than one opened from it. */
+    onSection: Boolean,
     onOpen: (Route) -> Unit,
     onUser: () -> Unit,
     /** Focus back to the page. False when there is nowhere to go yet. */
@@ -119,7 +121,7 @@ fun TopBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            Icon(if (!onNowPlaying && section == tab.route) tab.filled else tab.icon, null, Modifier.size(17.dp), tint = color)
+                            Icon(if (onSection && section == tab.route) tab.filled else tab.icon, null, Modifier.size(17.dp), tint = color)
                             Text(tab.label, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1)
                         }
                     }

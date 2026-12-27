@@ -5,14 +5,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import com.aurral.tv.ui.components.Text
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.BrowsePlaylistSummary
@@ -27,6 +29,7 @@ import com.aurral.tv.data.friendly
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.*
 import com.aurral.tv.ui.components.*
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.ui.nav.Route
 import kotlinx.coroutines.delay
 
@@ -135,9 +138,11 @@ fun HomeScreen() {
                     modifier = Modifier.padding(start = ScreenPadding, top = 92.dp),
                 )
             }
+            val list = rememberLazyListState()
             PinnedScrolling(ShelfPin) {
                 LazyColumn(
                     Modifier.padding(top = HeroListTop).fillMaxSize().startAtPrimary(),
+                    state = list,
                     // Enough for the last shelf to come up to where the others stop.
                     contentPadding = PaddingValues(bottom = 60.dp),
                 ) {
@@ -176,7 +181,13 @@ fun HomeScreen() {
                                 )
                             },
                         ) + recent.map { album -> { AlbumShortcut(album) } }
-                        Column(Modifier.fillMaxWidth().wholeSection().staysInRow().padding(start = ScreenPadding, top = 6.5.dp, bottom = 13.5.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // The first shelf stops where the tiles' last few pixels would still show.
+                        val leaving = Modifier.graphicsLayer {
+                            val end = list.layoutInfo.visibleItemsInfo.find { it.key == "shortcuts" }?.let { it.offset + it.size } ?: return@graphicsLayer
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = ((end - ShelfPin.toPx()) / 48.dp.toPx()).coerceIn(0f, 1f)
+                        }
+                        Column(leaving.fillMaxWidth().wholeSection().staysInRow().padding(start = ScreenPadding, top = 6.5.dp, bottom = 13.5.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             for (row in tiles.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { row.forEach { it() } }
                         }
                     }

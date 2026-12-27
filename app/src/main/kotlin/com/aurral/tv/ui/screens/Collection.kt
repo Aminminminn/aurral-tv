@@ -61,7 +61,7 @@ fun CollectionPage(
     val player = LocalPlayer.current
     val here = player.current != null && tracks.any { it.key == player.current?.key }
     Box(Modifier.fillMaxSize()) {
-        if (info.backdrop) HeroArt(HeroInfo(info.title, artwork = info.artwork, cover = info.cover), strength = 0.35f)
+        if (info.backdrop) HeroArt(HeroInfo(info.title, artwork = info.artwork, cover = info.cover), strength = if (info.cover == Cover.Favorites) 0.35f else 0.9f, soft = true)
         Column(Modifier.padding(start = ScreenPadding, top = 168.dp).width(273.dp)) {
             val art = Modifier.padding(start = 67.dp).size(144.dp)
             if (info.cover == Cover.Favorites) FavoritesCover(art) else Artwork(info.artwork, art, sizeHint = 144.dp, placeholder = info.placeholder)
@@ -86,15 +86,16 @@ fun CollectionPage(
         val first = remember { FocusRequester() }
         CentredScrolling {
             LazyColumn(
-                Modifier.padding(start = 356.dp, top = BarBottom).width(544.dp).fillMaxHeight().fadeTop(20.dp, overPicture = info.backdrop) { state.canScrollBackward }
+                // Over a picture the list is a layer of its own, which needs room for the outline of what has focus.
+                Modifier.padding(start = 346.dp, top = BarBottom).width(564.dp).fillMaxHeight().fadeTop(20.dp, overPicture = info.backdrop) { state.canScrollBackward }
                     // From the buttons, to the song left last, or else the first.
                     .focusRestorer(first),
                 state = state,
-                contentPadding = PaddingValues(top = 28.dp, bottom = 60.dp),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 36.dp, bottom = 60.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) { FirstRow(this, first).songs() }
         }
-        Box(Modifier.padding(start = 909.dp, top = BarBottom + 28.dp).width(2.dp).height(400.dp).scrollbar(state))
+        Box(Modifier.padding(start = 909.dp, top = BarBottom + 36.dp).width(2.dp).height(392.dp).scrollbar(state))
     }
 }
 

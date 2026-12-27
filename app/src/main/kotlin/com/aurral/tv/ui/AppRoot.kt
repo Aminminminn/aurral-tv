@@ -172,6 +172,7 @@ private fun AppShell(nav: Navigator, player: PlayerController) {
                 bar,
                 section = nav.section,
                 onNowPlaying = nav.current == Route.NowPlaying,
+                onSection = nav.current == nav.section,
                 onOpen = ::open,
                 onUser = switchUserMenu(),
                 onDown = focusReturn::restoreNow,

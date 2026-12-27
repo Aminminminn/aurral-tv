@@ -103,6 +103,9 @@ private val ControlsRise = 142.dp
 /** How much further the page goes up to show who the artist is. */
 private val AboutRise = 267.dp
 
+/** Every Android TV lays out at 960 × 540 dp, whatever its resolution. */
+private val ScreenHeight = 540.dp
+
 /**
  * The song playing. Left alone it is the artist's photo, with the cover and
  * title in a corner. Any key brings the controls, which go again after a few
@@ -160,7 +163,7 @@ fun NowPlayingScreen() {
         playFocus.askUntilTaken()
         controls = false
     }
-    SideEffect { bar.hidden = panel != Panel.None || !controls }
+    SideEffect { bar.hidden = panel != Panel.None || !controls || about }
     DisposableEffect(bar) { onDispose { bar.hidden = false } }
 
     val idleAfter = settings.idleAfterSeconds
@@ -216,9 +219,13 @@ fun NowPlayingScreen() {
             },
         )
         if (panel == Panel.None) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = raised; translationY = (1f - raised) * 24.dp.toPx() - lower * AboutRise.toPx() }) {
+            // As tall as what it holds: Android 9 leaves out text cut with an ellipsis when it lies outside its layer.
+            Box(
+                Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(ScreenHeight + AboutRise)
+                    .graphicsLayer { alpha = raised; translationY = (1f - raised) * 24.dp.toPx() - lower * AboutRise.toPx() },
+            ) {
                 Controls(track, controls, playFocus, lyricsFocus, queueFocus, barAlpha = { 1f - lower }, onPanel = { panel = it })
-                AboutArtist(track, Modifier.padding(start = 48.dp, top = 481.dp).wrapContentHeight(Alignment.Top, unbounded = true).onFocusChanged { about = it.hasFocus })
+                AboutArtist(track, Modifier.padding(start = 48.dp, top = 481.dp).onFocusChanged { about = it.hasFocus })
             }
         }
         // The panel that is open, or the one sliding away after it closes.
@@ -336,7 +343,7 @@ private fun Controls(
     val look by app.store.appearance.collectAsState()
     val waiting by app.waitingForServer.collectAsState()
     val path = rememberSoundPath()
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = barAlpha() }) {
+    Box(Modifier.fillMaxWidth().height(ScreenHeight).graphicsLayer { alpha = barAlpha() }) {
         val saveFocus = remember { FocusRequester() }
         val favoriteId = track.favoriteId
         if (favoriteId != null) {
@@ -456,7 +463,7 @@ private fun SeekBar(active: Boolean, playFocus: FocusRequester, modifier: Modifi
                     if (focused) drawCircle(Color.White, 7.dp.toPx(), Offset(size.width * at, mid))
                 },
         )
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().offset(y = (-5).dp)) {
             val at = target ?: position
             Text(formatDuration(at), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.weight(1f))

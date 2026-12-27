@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -106,18 +107,19 @@ private const val ART_HEIGHT = 350
  * thread, so that showing it costs a TV no more than any other picture. The
  * last one stays until the next has loaded, and they change over without a layer
  * of their own, which would have a TV draw this part of the screen three times.
+ * [soft] leaves only its colors, for behind a list: covers often have words on them.
  */
 @Composable
-fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f) {
+fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = false) {
     val context = LocalContext.current
     val api = LocalApi.current
-    val url = info?.artwork?.let { artworkUrl(api, it, 512) }
+    val url = info?.artwork?.let { artworkUrl(api, it, if (soft) 128 else 512) }
     var before by remember { mutableStateOf<ImageBitmap?>(null) }
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     val progress = remember { Animatable(1f) }
     LaunchedEffect(url, info?.cover) {
         if (info == null) return@LaunchedEffect
-        val next = if (info.cover == Cover.Favorites) washed(null) else url?.let { heroPicture(context, it) }
+        val next = if (info.cover == Cover.Favorites) washed(null) else url?.let { if (soft) softCover(context, it)?.let { cover -> washed(cover.asAndroidBitmap()) } else heroPicture(context, it) }
         if (next == null && picture == null) return@LaunchedEffect
         progress.snapTo(0f)
         before = picture

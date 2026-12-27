@@ -381,7 +381,8 @@ class Actions(
             app.searchFor.value = request.spoken
             if (nav.current != Route.Search) nav.push(Route.Search)
         } else {
-            player.play(found.tracks, shuffle = request.shuffle, source = found.source)
+            // A single song says nothing about where it's from beyond its album, which shows anyway.
+            play(found.tracks, shuffle = request.shuffle, source = found.source, from = (found.label to null).takeIf { found.tracks.size > 1 })
             toast("Playing ${found.label}")
             nav.push(Route.NowPlaying)
         }

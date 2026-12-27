@@ -52,7 +52,7 @@ private suspend fun coverPixels(context: Context, url: String): IntArray? {
     }
 }
 
-private suspend fun softCover(context: Context, url: String): ImageBitmap? = making.withLock {
+internal suspend fun softCover(context: Context, url: String): ImageBitmap? = making.withLock {
     lastCover?.takeIf { it.url == url }?.let { return it.image }
     val pixels = coverPixels(context, url) ?: return null
     val soft = withContext(Dispatchers.Default) {

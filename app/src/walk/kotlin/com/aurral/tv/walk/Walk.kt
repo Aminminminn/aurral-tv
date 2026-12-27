@@ -21,7 +21,9 @@ import java.util.Random
  *
  *     adb shell am instrument -w -e keys "D4@500 R8@300" <package>/com.aurral.tv.walk.Walk
  *     adb shell am instrument -w -e random 400 -e seed 7 <package>/com.aurral.tv.walk.Walk
- *     adb shell am instrument -w -e clip '北の星' <package>/com.aurral.tv.walk.Walk
+ * `before` leads to where either starts.
+ *
+ *     adb shell am instrument -w -e clip '北の星' -e keys "U1 R1 =bar:Search O1 =search:field V1" <package>/com.aurral.tv.walk.Walk
  *
  * Only in builds made with -Pwalk. Needs `setprop log.tag.AurralFocus DEBUG`.
  */
@@ -46,10 +48,9 @@ class Walk : Instrumentation() {
             args.getString("clip")?.let { text ->
                 val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
                 runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("walk", text)) }
-                return@runCatching "on the clipboard: ${text.length} characters"
             }
-            args.getString("random")?.let { return@runCatching random(it.toInt(), args.getString("seed")?.toLong() ?: 1) }
             args.getString("before")?.let { keys(it) }
+            args.getString("random")?.let { return@runCatching random(it.toInt(), args.getString("seed")?.toLong() ?: 1) }
             // What came before doesn't count.
             targetContext.getExternalFilesDir(null)?.let { folder ->
                 if (args.getString("trace") != null) Debug.startMethodTracingSampling("$folder/walk.trace", 32 shl 20, 500)
@@ -67,7 +68,7 @@ class Walk : Instrumentation() {
         finish(Activity.RESULT_OK, result)
     }
 
-    /** `R8@300`: Right eight times, 300 ms apart. Letters: U D L R, O for OK, B for Back, M for Menu, P for Play/Pause. `=text` waits for focus on it. */
+    /** `R8@300`: Right eight times, 300 ms apart. Letters: U D L R, O for OK, B for Back, M for Menu, P for Play/Pause, V to paste. `=text` waits for focus on it. */
     private fun keys(script: String) {
         for (step in script.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
             if (step.startsWith("=")) {
@@ -134,7 +135,9 @@ class Walk : Instrumentation() {
             check(SystemClock.uptimeMillis() < end) { "the app isn't in front" }
             pause(50)
         }
-        sendKeyDownUpSync(code)
+        if (code != KeyEvent.KEYCODE_V) return sendKeyDownUpSync(code)
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) sendKeySync(KeyEvent(now, now, action, code, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON))
     }
 
     private fun inFront(): Boolean {
@@ -151,7 +154,7 @@ class Walk : Instrumentation() {
         val CODES = mapOf(
             'U' to KeyEvent.KEYCODE_DPAD_UP, 'D' to KeyEvent.KEYCODE_DPAD_DOWN, 'L' to KeyEvent.KEYCODE_DPAD_LEFT,
             'R' to KeyEvent.KEYCODE_DPAD_RIGHT, 'O' to KeyEvent.KEYCODE_DPAD_CENTER, 'B' to KeyEvent.KEYCODE_BACK,
-            'M' to KeyEvent.KEYCODE_MENU, 'P' to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            'M' to KeyEvent.KEYCODE_MENU, 'P' to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 'V' to KeyEvent.KEYCODE_V,
         )
 
         /**
