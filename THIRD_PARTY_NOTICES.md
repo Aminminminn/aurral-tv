@@ -82,7 +82,7 @@ SOFTWARE.
 
 ## Figtree
 
-The app's typeface is Figtree, included unchanged: https://github.com/erikdkennedy/figtree
+The app's typeface is Figtree, as five fixed weights cut from its variable font: https://github.com/erikdkennedy/figtree
 
 ```
 Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)

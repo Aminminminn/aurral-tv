@@ -238,7 +238,6 @@ fun SearchScreen() {
                         placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "What do you want to listen to?",
                         imeAction = ImeAction.Search,
                         leading = Icons.Search,
-                        keyboardOnFocus = false,
                         focusKey = "search:field",
                         primary = true,
                         modifier = Modifier.weight(1f),

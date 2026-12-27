@@ -144,8 +144,8 @@ fun TextInput(
     onSubmit: () -> Unit = {},
     focusRequester: FocusRequester? = null,
     leading: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    /** Whether the keyboard opens as focus gets here, rather than with OK. */
-    keyboardOnFocus: Boolean = true,
+    /** Whether the keyboard opens as focus gets here, rather than with OK: only where typing is all there is to do. */
+    keyboardOnFocus: Boolean = false,
     focusKey: String? = null,
     primary: Boolean = false,
 ) {
@@ -155,6 +155,7 @@ fun TextInput(
     // either, so asking to show it does nothing; saying that it does open it connects them.
     var asked by remember { mutableStateOf(false) }
     val softKeyboard = LocalSoftwareKeyboardController.current
+    if (focusKey == null) LogFocus("field:$placeholder", focused)
     // The field keeps its own text state; callers keep a plain String.
     val state = rememberTextFieldState(value)
     val latestOnChange by rememberUpdatedState(onValueChange)
@@ -444,7 +445,7 @@ private fun PromptDialog(host: MenuHost, prompt: MenuHost.Prompt) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(prompt.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                TextInput(text, { text = it.take(100) }, prompt.placeholder, onSubmit = ::submit, focusRequester = field)
+                TextInput(text, { text = it.take(100) }, prompt.placeholder, onSubmit = ::submit, focusRequester = field, keyboardOnFocus = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     ActionButton(prompt.confirm, Icons.Check, ::submit, emphasized = true, enabled = text.isNotBlank())
                     ActionButton("Cancel", Icons.Close, host::dismiss)

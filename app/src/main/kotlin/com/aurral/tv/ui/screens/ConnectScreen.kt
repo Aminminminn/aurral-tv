@@ -194,6 +194,7 @@ fun ConnectScreen() {
                         imeAction = ImeAction.Go,
                         onSubmit = ::connect,
                         focusRequester = addressFocus,
+                        keyboardOnFocus = true,
                     )
                     problem()
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -232,15 +233,15 @@ fun ConnectScreen() {
                     Text("Sign in", style = MaterialTheme.typography.headlineSmall)
                     Text(server?.first.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = AurralColors.Subtle)
                     if (step == Step.Password) {
-                        TextInput(username, { username = it }, "Username", imeAction = ImeAction.Next, onSubmit = { runCatching { passwordFocus.requestFocus() } }, focusRequester = userFocus)
-                        TextInput(password, { password = it }, "Password", password = true, imeAction = ImeAction.Done, onSubmit = ::signIn, focusRequester = passwordFocus)
+                        TextInput(username, { username = it }, "Username", imeAction = ImeAction.Next, onSubmit = { runCatching { passwordFocus.requestFocus() } }, focusRequester = userFocus, keyboardOnFocus = true)
+                        TextInput(password, { password = it }, "Password", password = true, imeAction = ImeAction.Done, onSubmit = ::signIn, focusRequester = passwordFocus, keyboardOnFocus = true)
                     } else {
                         Text(
                             "Make a pairing code on a device that's signed in, then enter it here. Codes last 10 minutes.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = AurralColors.Subtle,
                         )
-                        TextInput(code, { code = it.uppercase() }, "Pairing code", keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, onSubmit = ::signIn, focusRequester = codeFocus)
+                        TextInput(code, { code = it.uppercase() }, "Pairing code", keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done, onSubmit = ::signIn, focusRequester = codeFocus, keyboardOnFocus = true)
                     }
                     problem()
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

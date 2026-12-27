@@ -139,7 +139,6 @@ internal fun AppearancePage() {
                 { code = it; problem = false },
                 "Color code, like #1E90FF",
                 Modifier.widthIn(max = SettingsWidth).fillMaxWidth(),
-                keyboardOnFocus = false,
                 onSubmit = {
                     val rgb = parseColorCode(code)
                     if (rgb == null) problem = true else useCustom(rgb)

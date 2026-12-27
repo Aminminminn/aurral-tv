@@ -92,11 +92,7 @@ fun Pressable(
     val longClick by rememberUpdatedState(onLongClick)
     val on by rememberUpdatedState(enabled)
     val press = remember { Press() }
-    if (FocusLog.on && focusKey == null) DisposableEffect(label, focused) {
-        val had = focused
-        if (had) FocusLog.write(label ?: "?", true)
-        onDispose { if (had) FocusLog.write(label ?: "?", false) }
-    }
+    if (focusKey == null) LogFocus(label ?: "?", focused)
     Box(
         modifier
             .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier)
@@ -144,6 +140,15 @@ private class Press {
             click()
         }
         return true
+    }
+}
+
+/** Has the log know of an item without a key of its own. */
+@Composable
+internal fun LogFocus(label: String, focused: Boolean) {
+    if (FocusLog.on) DisposableEffect(label, focused) {
+        if (focused) FocusLog.write(label, true)
+        onDispose { if (focused) FocusLog.write(label, false) }
     }
 }
 
