@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Holds the queue's place when the server stops answering. The next song
@@ -90,8 +91,9 @@ class WaitForServer(private val app: AurralTvApp, private var player: Player) : 
 
     /** Whether the server is up. A proxy saying it can't reach Aurral means it isn't. */
     private suspend fun answers(): Boolean = try {
-        app.api.value?.bootstrap()
-        true
+        // A connection that died with the network takes requests and never answers. Given up
+        // on soon, it is closed, and the next try opens another.
+        withTimeoutOrNull(PROBE_MS) { app.api.value?.bootstrap(); true } == true
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -119,6 +121,7 @@ class WaitForServer(private val app: AurralTvApp, private var player: Player) : 
 
     private companion object {
         const val MOST_LOSSES = 3
+        const val PROBE_MS = 6_000L
         const val GIVE_UP_MS = 10 * 60_000L
         val GATEWAY_ERRORS = setOf(502, 503, 504)
     }

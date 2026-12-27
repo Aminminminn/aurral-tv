@@ -673,7 +673,7 @@ private fun QueuePanel() {
     Column(Modifier.fillMaxSize()) {
         PanelTitle("Queue")
         PinnedScrolling(120.dp) {
-            LazyColumn(Modifier.padding(top = 10.dp).fillMaxSize(), state = state, contentPadding = PaddingValues(start = 37.dp, end = 25.dp, top = 6.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(3.5.dp)) {
+            LazyColumn(Modifier.padding(top = 10.dp).fillMaxSize(), state = state, contentPadding = PaddingValues(start = 37.dp, end = 48.dp, top = 6.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(3.5.dp)) {
                 item("now") {
                     Column {
                         Text("Now playing", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 6.dp))
@@ -697,7 +697,7 @@ private fun QueuePanel() {
                 }
                 val upcoming = queue.size - 1 - player.index
                 item("next") {
-                    Row(Modifier.padding(top = 10.dp, bottom = 2.dp).height(28.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 6.dp).height(26.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val label = from?.takeIf { source -> queue.getOrNull(player.index + 1)?.key in source.keys }?.label
                         Text(
                             if (upcoming <= 0) "Nothing after this" else if (label != null) "Next from $label" else "Next up",
@@ -709,7 +709,7 @@ private fun QueuePanel() {
                                     MenuItem("Clear", Icons.Close) { currentFocus.tryRequest(); player.clearUpcoming() },
                                     MenuItem("Cancel", null) {},
                                 ))
-                            }, height = 26.dp, focusKey = "np:q:clear")
+                            }, height = 24.dp, focusKey = "np:q:clear")
                         }
                     }
                 }

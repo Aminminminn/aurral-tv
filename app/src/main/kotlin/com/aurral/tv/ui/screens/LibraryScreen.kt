@@ -1,5 +1,15 @@
 package com.aurral.tv.ui.screens
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -118,7 +128,7 @@ fun LazyGridScope.wide(key: String, content: @Composable LazyGridItemScope.() ->
 /** What is above the first row of a grid, in the height that puts that row at [GridPin]. */
 @Composable
 private fun AboveGrid(content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.height(GridPin - 20.dp).fillMaxWidth(),
+    Modifier.height(GridPin - 20.dp).padding(top = 14.dp).fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     verticalAlignment = Alignment.CenterVertically,
     content = content,
@@ -136,6 +146,7 @@ private enum class LibraryTab(val label: String) { All("All"), Playlists("Playli
 /** Everything the listener has: a row of chips picks what kind, over a grid of covers or a list of songs. */
 @Composable
 fun LibraryScreen() {
+    val actions = rememberActions()
     // Playlists shows only to accounts allowed to open them.
     val canOpenPlaylists = LocalSession.current.user?.canOpenPlaylists != false
     var tab by rememberSaveable { mutableStateOf(LibraryTab.All) }
@@ -144,25 +155,55 @@ fun LibraryScreen() {
     val albums = remember { FilterState("albums", sorts, store) }
     val artists = remember { FilterState("artists", artistSorts, store) }
     val songs = remember { FilterState("songs", sorts, store) }
-    val chips: @Composable (FilterState?, @Composable () -> Unit) -> Unit = { filter, more ->
-        AboveGrid {
-            for (choice in LibraryTab.entries) {
-                if (choice == LibraryTab.Playlists && !canOpenPlaylists) continue
-                Chip(choice.label, tab == choice, { tab = choice }, focusKey = "tab:${choice.label}", primary = tab == choice)
+    val grid = key(tab) { rememberLazyGridState() }
+    val list = rememberLazyListState()
+    val scrolled = {
+        val (first, by) = if (tab == LibraryTab.Songs) list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        else grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        if (first > 0) FAR else by
+    }
+    val room: @Composable () -> Unit = { Spacer(Modifier.height(GridPin - 20.dp)) }
+    val below = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.focusRequester(below).focusGroup()) { when (tab) {
+            LibraryTab.All -> Everything(grid, canOpenPlaylists, room)
+            LibraryTab.Playlists -> PlaylistGrid(grid, room)
+            LibraryTab.Artists -> ArtistGrid(grid, artists.filter, room)
+            LibraryTab.Albums -> AlbumGrid(grid, albums.filter, above = room)
+            LibraryTab.Songs -> SongList(list, songs.filter, room)
+        } }
+        // The chips scroll away with the list but aren't in it: a new tab is a
+        // new list, and the chip just pressed would lose focus with the old one.
+        Box(
+            Modifier.padding(top = BarBottom, start = 52.dp, end = 46.dp).fillMaxWidth().height(GridPin - 20.dp)
+                .drawWithContent { clipRect(left = -size.width, right = size.width * 2, bottom = size.height * 2) { this@drawWithContent.drawContent() } }
+                .offset { IntOffset(0, -scrolled()) }
+                // The list starts higher than the chips do, so Down wouldn't find it by itself.
+                .focusProperties { down = below },
+        ) {
+            AboveGrid {
+                for (choice in LibraryTab.entries) {
+                    if (choice == LibraryTab.Playlists && !canOpenPlaylists) continue
+                    Chip(choice.label, tab == choice, { tab = choice }, focusKey = "tab:${choice.label}", primary = tab == choice)
+                }
+                Spacer(Modifier.weight(1f))
+                if (tab == LibraryTab.Songs) {
+                    val from = if (songs.filter.favorites) FAVORITES else "Your Library"
+                    RoundButton(Icons.Shuffle, "Shuffle", { shuffleLibrary(actions, songs.filter.source, from) }, size = 32.dp, iconSize = 14.dp, container = AurralColors.SurfaceHigh, focusKey = "songs:shuffle")
+                }
+                when (tab) {
+                    LibraryTab.Artists -> artists
+                    LibraryTab.Albums -> albums
+                    LibraryTab.Songs -> songs
+                    else -> null
+                }?.let { FilterChips(it) }
             }
-            Spacer(Modifier.weight(1f))
-            more()
-            if (filter != null) FilterChips(filter)
         }
     }
-    when (tab) {
-        LibraryTab.All -> Everything(canOpenPlaylists) { chips(null) {} }
-        LibraryTab.Playlists -> PlaylistGrid { chips(null) {} }
-        LibraryTab.Artists -> ArtistGrid(artists.filter) { chips(artists) {} }
-        LibraryTab.Albums -> AlbumGrid(albums.filter) { chips(albums) {} }
-        LibraryTab.Songs -> SongList(songs.filter, chips = { shuffle -> chips(songs, shuffle) })
-    }
 }
+
+/** Further than the chips are tall, for when their place is scrolled away. */
+private const val FAR = 10_000
 
 /** What to show and in which order, each opening a menu. */
 @Composable
@@ -198,15 +239,25 @@ private fun FilterChips(state: FilterState) {
 
 /** Favorites, the listener's playlists, then their albums, the last played first. */
 @Composable
-private fun Everything(canOpenPlaylists: Boolean, chips: @Composable () -> Unit) {
+private fun Everything(state: LazyGridState, canOpenPlaylists: Boolean, chips: @Composable () -> Unit) {
     val mine = query("playlists/status", staleMs = 15_000) { if (canOpenPlaylists) it.playlists() else null }
     RefreshOnPlaylistChange(mine)
     val list = paged<LibAlbum>("library/albums/everything", keyOf = { it.id }) { api, page ->
         val result = api.library("albums", page = page, pageSize = 60, sort = "played", direction = "asc")
         PageResult(result.albums, result.hasMore, result.total)
     }
-    val state = rememberLazyGridState()
-    LoadMoreWhenNear(list) { state.lastVisible() }
+    // What was played comes first, then the rest of the Library, newest first.
+    val rest = paged<LibAlbum>("library/albums/everything/newest", keyOf = { it.id }) { api, page ->
+        val result = api.library("albums", page = page, pageSize = 60, sort = "newest", direction = "asc")
+        PageResult(result.albums, result.hasMore, result.total)
+    }
+    val others by remember(list, rest) {
+        derivedStateOf {
+            val played = list.items.mapTo(HashSet()) { it.id }
+            if (list.hasMore) emptyList() else rest.items.filter { it.id !in played }
+        }
+    }
+    LoadMoreWhenNear(if (list.hasMore) list else rest) { state.lastVisible() }
     CoverGrid(state) {
         wide("chips") { chips() }
         item("favorites", contentType = "card") { FavoritesCard("all:favorites") }
@@ -216,7 +267,8 @@ private fun Everything(canOpenPlaylists: Boolean, chips: @Composable () -> Unit)
             PlaylistCard(status!!.staticPlaylists[it], "all:p:${status.staticPlaylists[it].id}")
         }
         itemsIndexed(list.items, key = { _, album -> album.id }, contentType = { _, _ -> "card" }) { _, album -> AlbumCard(album, "all:${album.id}") }
-        statusOf(list, "No albums yet")
+        itemsIndexed(others, key = { _, album -> album.id }, contentType = { _, _ -> "card" }) { _, album -> AlbumCard(album, "all:${album.id}") }
+        statusOf(if (list.hasMore) list else rest, "No albums yet")
     }
 }
 
@@ -227,11 +279,11 @@ private fun FavoritesCard(focusKey: String) {
 }
 
 @Composable
-private fun PlaylistGrid(chips: @Composable () -> Unit) {
+private fun PlaylistGrid(state: LazyGridState, chips: @Composable () -> Unit) {
     val mine = query("playlists/status", staleMs = 15_000) { it.playlists() }
     val actions = rememberActions()
     RefreshOnPlaylistChange(mine)
-    CoverGrid(rememberLazyGridState()) {
+    CoverGrid(state) {
         wide("chips") { chips() }
         val status = mine.data
         if (status == null) {
@@ -342,7 +394,7 @@ private fun LazyGridScope.statusOf(list: Paged<*>, empty: String) {
 private fun LazyGridState.lastVisible() = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
 
 @Composable
-private fun AlbumGrid(filter: ListFilter, genre: String? = null, above: @Composable () -> Unit) {
+private fun AlbumGrid(state: LazyGridState, filter: ListFilter, genre: String? = null, above: @Composable () -> Unit) {
     val list = paged<LibAlbum>("library/albums/${filter.key}/${genre.orEmpty()}", keyOf = { it.id }) { api, page ->
         val result = api.library(
             "albums", page = page, pageSize = 60, sort = filter.sort.sort, direction = filter.sort.direction,
@@ -350,7 +402,6 @@ private fun AlbumGrid(filter: ListFilter, genre: String? = null, above: @Composa
         )
         PageResult(result.albums, result.hasMore, result.total)
     }
-    val state = rememberLazyGridState()
     LoadMoreWhenNear(list) { state.lastVisible() }
     WithAlphabet(
         list,
@@ -370,7 +421,7 @@ private fun AlbumGrid(filter: ListFilter, genre: String? = null, above: @Composa
 }
 
 @Composable
-private fun ArtistGrid(filter: ListFilter, above: @Composable () -> Unit) {
+private fun ArtistGrid(state: LazyGridState, filter: ListFilter, above: @Composable () -> Unit) {
     val list = paged<LibArtist>("library/artists/${filter.key}", keyOf = { it.id }) { api, page ->
         val result = api.library(
             "artists", page = page, pageSize = 60, sort = filter.sort.sort, direction = filter.sort.direction,
@@ -378,7 +429,6 @@ private fun ArtistGrid(filter: ListFilter, above: @Composable () -> Unit) {
         )
         PageResult(result.artists, result.hasMore, result.total)
     }
-    val state = rememberLazyGridState()
     LoadMoreWhenNear(list) { state.lastVisible() }
     WithAlphabet(list, filter.sort, nameOf = { it.name.orEmpty() }, scrollTo = { state.scrollToItem(it + 1) }) { letters ->
         CoverGrid(state) {
@@ -392,7 +442,7 @@ private fun ArtistGrid(filter: ListFilter, above: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SongList(filter: ListFilter, chips: @Composable (@Composable () -> Unit) -> Unit) {
+private fun SongList(state: LazyListState, filter: ListFilter, chips: @Composable () -> Unit) {
     val actions = rememberActions()
     val list = paged<Track>("library/songs/${filter.key}", keyOf = { it.key }) { api, page ->
         val result = api.library(
@@ -403,7 +453,6 @@ private fun SongList(filter: ListFilter, chips: @Composable (@Composable () -> U
         )
         PageResult(result.toTracks(), result.hasMore, result.total)
     }
-    val state = rememberLazyListState()
     LoadMoreWhenNear(list) { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
     val from = (if (filter.favorites) FAVORITES else "Your Library") to null
     WithAlphabet(
@@ -419,9 +468,7 @@ private fun SongList(filter: ListFilter, chips: @Composable (@Composable () -> U
                 contentPadding = PaddingValues(start = 52.dp, end = 60.dp, bottom = 60.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                item("chips") {
-                    chips { RoundButton(Icons.Shuffle, "Shuffle", { shuffleLibrary(actions, filter.source) }, size = 32.dp, iconSize = 14.dp, container = AurralColors.SurfaceHigh, focusKey = "songs:shuffle") }
-                }
+                item("chips") { chips() }
                 itemsIndexed(list.items, key = { _, track -> track.key }, contentType = { _, _ -> "song" }) { index, track ->
                     TrackRow(
                         track,
@@ -443,7 +490,7 @@ private fun SongList(filter: ListFilter, chips: @Composable (@Composable () -> U
 @Composable
 fun GenreScreen(route: Route.Genre) {
     val actions = rememberActions()
-    AlbumGrid(ListFilter(favorites = false, status = statuses[0], sort = sorts[0]), genre = route.name) {
+    AlbumGrid(rememberLazyGridState(), ListFilter(favorites = false, status = statuses[0], sort = sorts[0]), genre = route.name) {
         AboveGrid {
             PlayButton(false, { shuffleLibrary(actions, LibrarySource(genre = route.name), route.name) }, focusKey = "genre:shuffle", primary = true)
             Spacer(Modifier.width(6.dp))

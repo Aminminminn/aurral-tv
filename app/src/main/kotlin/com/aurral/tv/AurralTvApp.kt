@@ -23,6 +23,7 @@ import com.aurral.tv.core.defaultHttpClient
 import com.aurral.tv.core.forSession
 import com.aurral.tv.data.AppStore
 import com.aurral.tv.data.Favorites
+import com.aurral.tv.data.PlaylistCovers
 import com.aurral.tv.data.QueryCache
 import com.aurral.tv.playback.QueueOrder
 import com.aurral.tv.ui.components.Toaster
@@ -251,7 +252,10 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+            .components {
+                add(PlaylistCovers({ api.value }) { SingletonImageLoader.get(context) })
+                add(OkHttpNetworkFetcherFactory(callFactory = { http }))
+            }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }
             .diskCache {
                 DiskCache.Builder()
