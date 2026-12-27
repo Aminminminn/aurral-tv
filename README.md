@@ -109,6 +109,7 @@ To take over fixes from the original: `git fetch upstream && git merge upstream/
 - Flows, smart playlists and server settings are made in Aurral's web app.
 - Playlists that sync from another service can't have their songs changed.
 - English only.
+- On Fire TV, the app's tile shows its logo squeezed into a square between two grey bars. A picture over the whole tile is only for apps from Amazon's store; for others Fire OS ignores the banner and makes the icon square. It also keeps its copy of the icon when an update brings a new one.
 - Made for and tested on a Fire TV Stick 4K Max with Fire OS 7. Other TVs should work but haven't been tried.
 
 ## Licence

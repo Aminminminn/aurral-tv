@@ -3,6 +3,7 @@
 27 December 2026, on a Fire TV Stick 4K Max (AFTKA, Fire OS 7.7.1.3, 1080p, 1.7 GB of memory), against the test server in `testserver/`, with no sound. Nothing here touched a real Aurral account.
 
 - **App:** the release build, version 1.0.0 (1), compiled on the TV as the README describes. APK: 3,131,225 bytes, SHA-256 `c173c8d152edd3dddb4a8b12603a22f10edb41294deb52c3523a63d1329132bd`.
+- **Since then:** 1.0.1 (2) only changed the icon and the banner. Tests and lint pass; the checks on the TV were not repeated.
 - **Server:** Aurral 3.5.2, then `nightly` (3.5.3-nightly.20261227.1751).
 - **Final build** below means exactly that APK. Where a check ran on an earlier build of the same day, it says so. The last change after most checks only gave albums started by voice their artist.
 - Keys were sent with `adb shell input keyevent`, as the remote would. "Player" is the state Android's media session reports.

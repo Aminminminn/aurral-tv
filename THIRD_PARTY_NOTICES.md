@@ -4,7 +4,7 @@ Aurral TV includes material from the projects below. Their licences require thes
 
 ## Aurral
 
-The launcher icon and TV banner are made from Aurral's logo. Aurral is by lklynet: https://github.com/lklynet/aurral
+The app's icon and TV banner are made from Aurral's logo with its name. Aurral is by lklynet: https://github.com/lklynet/aurral
 
 ```
 MIT License
