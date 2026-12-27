@@ -110,9 +110,17 @@ fun Modifier.wholeSection(above: Dp = 0.dp): Modifier {
 /**
  * Has a list fade into the page's color over its top [height] while [active],
  * so what scrolls out melts away under the top bar instead of stopping at a
- * hard line. Painted over the list, which costs a TV far less than erasing it.
+ * hard line. Painted over the list, which costs a TV far less than erasing it;
+ * [overPicture] erases it all the same, for where the page isn't one color.
  */
-fun Modifier.fadeTop(height: Dp, active: () -> Boolean): Modifier = drawWithContent {
+fun Modifier.fadeTop(height: Dp, overPicture: Boolean = false, active: () -> Boolean): Modifier = if (overPicture) {
+    graphicsLayer { compositingStrategy = if (active()) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+        drawContent()
+        if (!active()) return@drawWithContent
+        val fade = height.toPx()
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, endY = fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
+    }
+} else drawWithContent {
     drawContent()
     if (!active()) return@drawWithContent
     val fade = height.toPx()

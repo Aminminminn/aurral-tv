@@ -20,7 +20,7 @@ fun switchUserMenu(): () -> Unit {
         val accounts = app.store.accounts.value
         val severalServers = accounts.any { it.serverUrl != session.serverUrl }
         fun labelOf(account: Session) =
-            if (severalServers && account.user != null) "${account.displayName} · ${account.address}" else account.displayName
+            if (severalServers && account.user != null) "${account.displayName} • ${account.address}" else account.displayName
 
         fun confirmRemoval(account: Session) = menu.show(
             "Remove ${labelOf(account)} and their settings from this TV?",

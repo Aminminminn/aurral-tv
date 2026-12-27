@@ -194,7 +194,7 @@ class Actions(
                             else -> null
                         },
                     )
-                    if (parts.isNotEmpty()) add("Playing now" to parts.joinToString(" · "))
+                    if (parts.isNotEmpty()) add("Playing now" to parts.joinToString(" • "))
                 }
                 app.audioOutput?.let { add("Sent to Android" to it) }
             }
@@ -270,7 +270,7 @@ class Actions(
             if (index >= 0 && list.size > 1) add(MenuItem("Play from here", Icons.Play) { play(list, index, source = source) })
             add(MenuItem("About", Icons.Info) { about(track) })
         }
-        menu.show("${track.title} · ${track.artist}", items)
+        menu.show("${track.title} • ${track.artist}", items)
     }
 
     /** The long-press menu for a whole collection, given how to load its songs. */

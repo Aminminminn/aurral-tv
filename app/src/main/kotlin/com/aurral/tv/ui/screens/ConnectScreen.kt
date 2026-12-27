@@ -211,7 +211,7 @@ fun ConnectScreen() {
                         val severalServers = accounts.distinctBy { it.serverUrl }.size > 1
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             accounts.forEach { account ->
-                                val label = if (severalServers && account.user != null) "${account.displayName} · ${account.address}" else account.displayName
+                                val label = if (severalServers && account.user != null) "${account.displayName} • ${account.address}" else account.displayName
                                 ActionButton(label, Icons.Person, { app.switchTo(account) })
                             }
                         }

@@ -86,7 +86,7 @@ fun CollectionPage(
         val first = remember { FocusRequester() }
         CentredScrolling {
             LazyColumn(
-                Modifier.padding(start = 356.dp, top = BarBottom).width(544.dp).fillMaxHeight().fadeTop(20.dp) { state.canScrollBackward }
+                Modifier.padding(start = 356.dp, top = BarBottom).width(544.dp).fillMaxHeight().fadeTop(20.dp, overPicture = info.backdrop) { state.canScrollBackward }
                     // From the buttons, to the song left last, or else the first.
                     .focusRestorer(first),
                 state = state,

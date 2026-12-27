@@ -98,7 +98,7 @@ fun SettingsScreen() {
         item("playback") {
             SettingRow(
                 "Playback",
-                value = settings.streamFormat?.let { "${it.uppercase()} · ${settings.streamKbps} kbps" } ?: "Original quality",
+                value = settings.streamFormat?.let { "${it.uppercase()} • ${settings.streamKbps} kbps" } ?: "Original quality",
                 body = "Crossfade, quality, loudness levelling, autoplay",
                 icon = Icons.Play,
                 onClick = { nav.push(Route.SettingsPage(PAGE_PLAYBACK)) },

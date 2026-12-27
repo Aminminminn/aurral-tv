@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
@@ -345,6 +346,7 @@ fun MenuDialog(host: MenuHost) {
     host.prompt?.let { return PromptDialog(host, it) }
     val title = host.title ?: return
     val first = remember(host.serial) { FocusRequester() }
+    DisposableEffect(host.serial) { onDispose { FocusLog.write("menu", false) } }
     // The menu opens while OK is still held from the long press. Until OK is
     // pressed afresh, its repeats and its release are swallowed, so letting go
     // doesn't choose the first item.
@@ -402,7 +404,8 @@ fun MenuDialog(host: MenuHost) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (index == 0) Modifier.focusRequester(first) else Modifier),
-                    onFocused = { chosen = index; FocusLog.write("menu:${item.label}", true) },
+                    label = "menu:${item.label}",
+                    onFocused = { chosen = index },
                 ) { focused ->
                     Row(
                         Modifier
