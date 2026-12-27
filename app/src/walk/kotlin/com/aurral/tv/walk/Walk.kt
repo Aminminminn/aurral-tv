@@ -145,7 +145,11 @@ class Walk : Instrumentation() {
             'M' to KeyEvent.KEYCODE_MENU, 'P' to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
         )
 
-        /** Signs out, changes the account or its server, or opens the keyboard, which has the keys to itself. */
-        val NOT_PRESSED = Regex("(?i)sign.?out|remove|delete|cancel|account|proxy|server|scan|switch|bar:user|field|password|look:code|clear|new playlist|pl:new|rename|\\bpw")
+        /**
+         * Leaves the app for the TV's settings or a permission, signs out, changes the
+         * account or its server, or opens the keyboard, which has the keys to itself. Nor
+         * may it ask the server for music it doesn't have: that is really downloaded.
+         */
+        val NOT_PRESSED = Regex("(?i)browse:save|add to playlist|add to library|release|request|download|activity:|playlist:run|retry|try again|quick scan|full scan|TV's settings|\\bmic\\b|another user|header|sign.?out|remove|delete|cancel|account|proxy|server|scan|switch|bar:user|field|password|look:code|clear|new playlist|pl:new|rename|\\bpw")
     }
 }

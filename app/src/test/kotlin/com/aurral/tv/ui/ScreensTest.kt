@@ -279,6 +279,20 @@ class ScreensTest {
         compose.waitUntil(10_000) { FocusLog.now?.startsWith("tab:") == false }
     }
 
+    @Test fun `Up from the top bar doesn't go to chips that have scrolled away`() {
+        openLibrary("Artists")
+        waitForText("Artist 1")
+        press(Key.DirectionDown, times = 5)
+        val card = FocusLog.now!!
+        assertTrue(card, card.startsWith("artist:"))
+        back()
+        waitForFocus("bar:Library")
+        press(Key.DirectionUp)
+        assertEquals("bar:Library", FocusLog.now)
+        press(Key.DirectionDown)
+        waitForFocus(card)
+    }
+
     // Users and servers
 
     @Test fun `a mistyped address is explained`() {

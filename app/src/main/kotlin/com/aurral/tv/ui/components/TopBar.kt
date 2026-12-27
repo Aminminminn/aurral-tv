@@ -96,7 +96,8 @@ fun TopBar(
                     onEnter = {
                         if (requestedFocusDirection == FocusDirection.Up && state.focus(section)) cancelFocusChange()
                     }
-                    onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
+                    // Only down leads out. What a page has scrolled away is above the bar, out of sight.
+                    onExit = { if (requestedFocusDirection in listOf(FocusDirection.Left, FocusDirection.Right, FocusDirection.Up)) cancelFocusChange() }
                 }
                 .focusGroup(),
         ) {

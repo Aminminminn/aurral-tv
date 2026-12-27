@@ -52,6 +52,8 @@ def track(song):
 
 
 if __name__ == "__main__":
+    # Saving a chart playlist or requesting an album has a server fetch real music. Never from here.
+    print("downloads paused:", call("PUT", "/playlists/worker/settings", {"paused": True})[1]["settings"]["paused"])
     print("scan", call("POST", "/library/refresh", {"mode": "full"})[0])
     for _ in range(60):
         if songs() >= 600:
