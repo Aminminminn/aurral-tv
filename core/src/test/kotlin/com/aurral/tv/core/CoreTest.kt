@@ -70,7 +70,7 @@ class ServerAddressTest {
 
     @Test fun `other schemes are refused`() {
         assertEquals(emptyList<String>(), ServerAddress.candidates("ftp://nas"))
-        assertEquals(emptyList<String>(), ServerAddress.candidates("   "))
+        for (nothing in listOf("   ", "http://", "https://", "/", "/api")) assertEquals(nothing, emptyList<String>(), ServerAddress.candidates(nothing))
     }
 }
 

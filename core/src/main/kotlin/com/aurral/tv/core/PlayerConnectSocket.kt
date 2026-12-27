@@ -52,7 +52,7 @@ class PlayerConnectSocket(
             // Aurral takes the token for its socket only here, not in a header.
             .url(url.newBuilder().apply { session.token?.let { addQueryParameter("token", it) } }.build())
             // OkHttp leaves network interceptors, which add these elsewhere, out of sockets.
-            .apply { session.headers.forEach { (name, value) -> header(name, value) } }
+            .apply { session.headers.sendable().forEach { (name, value) -> header(name, value) } }
             .build()
     }
 

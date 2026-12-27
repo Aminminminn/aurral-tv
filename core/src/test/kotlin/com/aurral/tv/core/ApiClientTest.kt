@@ -92,6 +92,30 @@ class ApiClientTest {
         }
     }
 
+    @Test fun `a mistyped address is explained`() = runTest {
+        for (typed in listOf("nas:30o1", "192.168.1.20:99999", "192.168.1.20:3001:1", "fd00::1", "[fd00::1", "http://nas:port", "na[s")) {
+            val error = runCatching { AurralApi.probe(http, typed) }.exceptionOrNull()
+            assertTrue("$typed: $error", error is ApiException && error.message.contains("doesn't look right"))
+        }
+    }
+
+    @Test fun `a header that can't be sent is left out rather than crashing`() = runTest {
+        val headers = mapOf("CF-Id" to "id", "CF-Secret" to "café", "CF Name" to "x", "CF-Dash" to "a—b")
+        session = Session(base(), "t", headers = headers)
+        repeat(2) { server.enqueue(MockResponse(body = """{"user":{"id":1,"username":"sam"}}""")) }
+        AurralApi(http, base()).me()
+        AurralApi(defaultHttpClient("x") { null }.withProxyHeaders(listOf(base()), headers), base()).me()
+        repeat(2) {
+            val sent = server.takeRequest().headers
+            assertEquals("id", sent["CF-Id"])
+            assertNull(sent["CF-Secret"])
+            assertNull(sent["CF-Dash"])
+        }
+        assertTrue(isSendableHeader("CF-Access-Client-Id", "abc.access"))
+        assertFalse(isSendableHeader("CF-Access-Client-Id", "café"))
+        assertFalse(isSendableHeader("CF Access", "id"))
+    }
+
     @Test fun `probe refuses an older contract and an unfinished setup`() = runTest {
         server.enqueue(MockResponse(body = """{"status":"ok","api":{"version":1,"features":[]}}"""))
         val older = runCatching { AurralApi.probe(http, base()) }.exceptionOrNull()

@@ -18,7 +18,7 @@ object ServerAddress {
 
     fun candidates(input: String): List<String> {
         val trimmed = input.trim().replace(" ", "")
-        if (trimmed.isEmpty()) return emptyList()
+        if (clean(trimmed.replace(scheme, "")).isEmpty()) return emptyList()
         if (scheme.containsMatchIn(trimmed)) {
             val lower = trimmed.lowercase()
             if (!lower.startsWith("http://") && !lower.startsWith("https://")) return emptyList()

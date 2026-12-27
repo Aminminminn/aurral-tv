@@ -30,11 +30,60 @@ class FocusMemory(var key: String?) {
     internal var primary: FocusRequester? = null
     internal var last: FocusRequester? = null
 
+    /** The item that has focus now, and the one given it for being primary rather than by the listener. */
+    private var focused: String? = null
+    private var given: String? = null
+
+    /**
+     * Asks for focus with [request], and settles only once an item has it. An
+     * item just added can turn it down, and is then asked again.
+     */
+    internal fun claim(request: () -> Boolean): Boolean {
+        val taken = runCatching(request).getOrDefault(false)
+        if (taken) settled = true
+        return taken
+    }
+
+    /**
+     * Focus to the item under [key]. A row sends whoever enters it to its first
+     * card, this [request] included; asked again from inside the row, it lands.
+     */
+    internal fun goTo(key: String, request: () -> Boolean): Boolean = request() && (focused == key || request())
+
+    /** [claim] for the primary item. */
+    internal fun claimPrimary(request: () -> Boolean): Boolean = claim(request).also { if (it) given = focused }
+
+    /**
+     * Whether the item under [key], just added, should ask for focus: it had it
+     * last, or it is [primary] and the listener hasn't chosen another. That
+     * holds when it arrives late too, as long as the primary item before it
+     * still has the focus it was given.
+     */
+    internal fun wants(key: String, primary: Boolean): Boolean = when {
+        settled -> primary && given != null && given == focused && given != key
+        this.key == null -> primary
+        else -> this.key == key
+    }
+
+    internal fun focusChanged(key: String, requester: FocusRequester, isFocused: Boolean) {
+        if (isFocused) {
+            this.key = key
+            last = requester
+            settled = true
+            // Moving off the item it was given is the listener choosing.
+            if (key != given) given = null
+            focused = key
+        } else if (focused == key) {
+            focused = null
+        }
+    }
+
     /** Has the primary item take focus again, as on a first visit. */
     fun startOver() {
         key = null
         last = null
         primary = null
+        given = null
         settled = false
         starts += 1
     }
@@ -71,10 +120,7 @@ fun FocusScreen(content: @Composable () -> Unit) {
         repeat(30) {
             if (memory.settled) return@LaunchedEffect
             val primary = memory.primary
-            if (primary != null && runCatching { primary.requestFocus() }.getOrDefault(false)) {
-                memory.settled = true
-                return@LaunchedEffect
-            }
+            if (primary != null && memory.claimPrimary { primary.requestFocus() }) return@LaunchedEffect
             delay(300)
         }
     }
@@ -107,20 +153,18 @@ fun Modifier.rememberFocus(key: String, primary: Boolean = false): Modifier = co
     val requester = remember { FocusRequester() }
     if (primary) memory.primary = requester
     LaunchedEffect(key) {
-        if (memory.settled) return@LaunchedEffect
-        val restore = memory.key == key || (memory.key == null && primary)
-        if (restore) {
-            // Wait a frame so a lazy list has placed the item.
+        // Wait a frame so a lazy list has placed the item; a busy TV can take several.
+        repeat(10) {
+            if (!memory.wants(key, primary)) return@LaunchedEffect
             delay(32)
-            if (runCatching { requester.requestFocus() }.isSuccess) memory.settled = true
+            if (!memory.wants(key, primary)) return@LaunchedEffect
+            val ask = { memory.goTo(key) { requester.requestFocus() } }
+            val taken = if (primary) memory.claimPrimary(ask) else memory.claim(ask)
+            if (taken) return@LaunchedEffect
         }
     }
     focusRequester(requester).onFocusChanged {
-        if (it.isFocused) {
-            memory.key = key
-            memory.last = requester
-            memory.settled = true
-        }
+        memory.focusChanged(key, requester, it.isFocused)
     }
 }
 

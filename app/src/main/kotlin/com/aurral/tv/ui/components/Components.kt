@@ -297,10 +297,13 @@ private class FirstItemScope(private val scope: LazyListScope, private val first
 
     private fun claim(): Boolean = !claimed.also { claimed = true }
 
+    // Every item is in a box, first or not: a card that got one only while it was
+    // first would be made anew, and lose focus, when another arrived before it.
+    private fun place(isFirst: Boolean): Modifier = if (isFirst) Modifier.focusRequester(first).focusGroup() else Modifier
+
     override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
-        if (!claim()) return scope.item(key, contentType, content)
-        val target = first
-        scope.item(key, contentType) { Box(Modifier.focusRequester(target).focusGroup()) { content() } }
+        val place = place(claim())
+        scope.item(key, contentType) { Box(place) { content() } }
     }
 
     override fun items(
@@ -309,10 +312,9 @@ private class FirstItemScope(private val scope: LazyListScope, private val first
         contentType: (index: Int) -> Any?,
         itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
     ) {
-        if (count == 0 || !claim()) return scope.items(count, key, contentType, itemContent)
-        val target = first
+        val firstPlace = place(count > 0 && claim())
         scope.items(count, key, contentType) { index ->
-            if (index == 0) Box(Modifier.focusRequester(target).focusGroup()) { itemContent(index) } else itemContent(index)
+            Box(if (index == 0) firstPlace else Modifier) { itemContent(index) }
         }
     }
 }

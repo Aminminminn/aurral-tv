@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.aurral.tv.core.ApiException
+import com.aurral.tv.core.isSendableHeader
 import com.aurral.tv.core.DiscoverLayoutEntry
 import com.aurral.tv.core.ScrobbleConnection
 import com.aurral.tv.data.friendly
@@ -502,7 +503,8 @@ fun HeaderEditor(headers: Map<String, String>, onChange: (Map<String, String>) -
     val menu = LocalMenu.current
     var name by rememberSaveable { mutableStateOf("") }
     var value by rememberSaveable { mutableStateOf("") }
-    val valid = name.isNotBlank() && value.isNotBlank() && name.trim().all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
+    val sendable = isSendableHeader(name.trim().ifEmpty { "X" }, value.trim())
+    val valid = sendable && name.isNotBlank() && value.isNotBlank() && name.trim().all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
         !name.trim().equals("Authorization", ignoreCase = true)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -524,6 +526,7 @@ fun HeaderEditor(headers: Map<String, String>, onChange: (Map<String, String>) -
                 value = ""
             }
         })
+        if (!sendable) SettingsNote("Headers can only have plain letters, digits and symbols. Check for accents or a long dash.")
         Row {
             ActionButton(
                 "Add header",

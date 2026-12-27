@@ -16,6 +16,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -79,6 +80,12 @@ class ApiException(
     val isUnauthorized: Boolean get() = status == 401 && code != "reauth_required"
 }
 
+/** Whether HTTP allows this header. OkHttp throws at one it doesn't, such as a value with an accent or a long dash. */
+fun isSendableHeader(name: String, value: String): Boolean = runCatching { Headers.headersOf(name, value) }.isSuccess
+
+/** Without any that can't be sent, as one saved before the app checked them would crash it at every request. */
+internal fun Map<String, String>.sendable(): Map<String, String> = filter { (name, value) -> isSendableHeader(name, value) }
+
 /**
  * Adds the session token and any proxy headers to requests for the signed-in
  * server's own origin, so images and audio authenticate without putting the
@@ -95,7 +102,7 @@ class AuthInterceptor(private val session: () -> Session?) : Interceptor {
             return chain.proceed(request)
         }
         val builder = request.newBuilder()
-        current.headers.forEach { (name, value) -> if (request.header(name) == null) builder.header(name, value) }
+        current.headers.sendable().forEach { (name, value) -> if (request.header(name) == null) builder.header(name, value) }
         val token = current.token
         if (token != null && request.header("Authorization") == null) builder.header("Authorization", "Bearer $token")
         return chain.proceed(builder.build())
@@ -134,7 +141,7 @@ fun OkHttpClient.withProxyHeaders(servers: Collection<String>, headers: Map<Stri
         val request = chain.request()
         if (servers.none { takesProxyHeaders(it, request.url) }) return@addNetworkInterceptor chain.proceed(request)
         val builder = request.newBuilder()
-        headers.forEach { (name, value) -> builder.header(name, value) }
+        headers.sendable().forEach { (name, value) -> builder.header(name, value) }
         chain.proceed(builder.build())
     }.build()
 
@@ -824,6 +831,10 @@ class AurralApi(
         suspend fun probe(http: OkHttpClient, input: String, headers: Map<String, String> = emptyMap()): ServerProbe {
             val candidates = ServerAddress.candidates(input)
             if (candidates.isEmpty()) throw ApiException(0, "Enter your server's address, like 192.168.1.20:3001.")
+            // A typo, such as a letter in the port, leaves nothing to connect to.
+            if (candidates.any { "$it/api/".toHttpUrlOrNull() == null }) {
+                throw ApiException(0, "That address doesn't look right. Check it for typos; it should look like 192.168.1.20:3001 or aurral.example.com.")
+            }
             val client = http.withProxyHeaders(candidates, headers)
             var lastError: ApiException? = null
             for (candidate in candidates) {
