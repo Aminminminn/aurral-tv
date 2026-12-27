@@ -2,6 +2,8 @@
 
 package com.aurral.tv.ui.components
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -140,14 +142,7 @@ fun MediaCard(
             }
             Spacer(Modifier.height(5.dp))
             val align = if (round) TextAlign.Center else null
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
-                textAlign = align,
-                modifier = Modifier.fillMaxWidth().then(if (focused) Modifier.basicMarquee() else Modifier),
-            )
+            RunningText(title, focused, MaterialTheme.typography.titleSmall, Modifier.fillMaxWidth(), textAlign = align)
             Text(
                 subtitle.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
@@ -159,6 +154,27 @@ fun MediaCard(
             )
         }
     }
+}
+
+/**
+ * One line of text that runs past while [running], if it is longer than its
+ * place. A text that fits is left alone: laying it out again each time focus
+ * comes and goes takes a good part of a frame on a TV.
+ */
+@Composable
+fun RunningText(text: String, running: Boolean, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, textAlign: TextAlign? = null) {
+    var long by remember(text) { mutableStateOf(false) }
+    val run = running && long
+    Text(
+        text,
+        style = style,
+        color = color,
+        maxLines = 1,
+        overflow = if (run) TextOverflow.Clip else TextOverflow.Ellipsis,
+        textAlign = textAlign,
+        onTextLayout = { if (!run && it.hasVisualOverflow) long = true },
+        modifier = if (run) modifier.basicMarquee() else modifier,
+    )
 }
 
 /** One of Home's shortcuts: a small cover with a title of up to two lines. */
@@ -205,12 +221,15 @@ fun ShortcutTile(
  * slides under it; at its end, focus goes on to the last cards instead. Up and
  * down land on the card a row was left at.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Shelf(title: String, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     // Coming into a shelf from above or below lands on its first card, not on
     // whichever card happens to sit nearest; coming back lands where you were.
     val first = remember { FocusRequester() }
-    val state = rememberLazyListState()
+    // The page gets the next shelf ready while nothing else happens, down to the cards that will show.
+    val ahead = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 8) }
+    val state = rememberLazyListState(prefetchStrategy = ahead)
     StayAtStart(state)
     Column(modifier.fillMaxWidth().wholeSection().staysInRow()) {
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.padding(start = ScreenPadding))
@@ -455,14 +474,7 @@ fun TrackRow(
                             PlayingBars(player.isPlaying)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(
-                            track.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (playing) AurralColors.Brand else AurralColors.Text,
-                            maxLines = 1,
-                            overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
-                            modifier = if (focused) Modifier.basicMarquee() else Modifier,
-                        )
+                        RunningText(track.title, focused, MaterialTheme.typography.titleLarge, color = if (playing) AurralColors.Brand else AurralColors.Text)
                     }
                     Text(
                         listOfNotNull(status, track.artist, track.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" • "),

@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.screens
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -119,6 +120,9 @@ fun HomeScreen() {
             }
         }
     }
+
+    // For `adb logcat`, which then says how long Home took to fill.
+    ReportDrawnWhen { stage.shown != null && played.data != null && added.data != null }
 
     CompositionLocalProvider(LocalHero provides stage) {
         Box(Modifier.fillMaxSize()) {

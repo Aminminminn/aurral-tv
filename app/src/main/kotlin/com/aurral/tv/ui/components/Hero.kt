@@ -1,5 +1,11 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
+import android.os.Build
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,10 +14,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -100,21 +104,36 @@ private const val ART_HEIGHT = 350
  * The picture of [info], at the top right of a page. It fades into the page to
  * its left and below. The fades are drawn into the picture once, off the main
  * thread, so that showing it costs a TV no more than any other picture. The
- * last one stays until the next has loaded.
+ * last one stays until the next has loaded, and they change over without a layer
+ * of their own, which would have a TV draw this part of the screen three times.
  */
 @Composable
-fun BoxScope.HeroArt(info: HeroInfo?, modifier: Modifier = Modifier) {
+fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f) {
     val context = LocalContext.current
     val api = LocalApi.current
     val url = info?.artwork?.let { artworkUrl(api, it, 512) }
+    var before by remember { mutableStateOf<ImageBitmap?>(null) }
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    val progress = remember { Animatable(1f) }
     LaunchedEffect(url, info?.cover) {
         if (info == null) return@LaunchedEffect
-        picture = if (info.cover == Cover.Favorites) washed(null) else url?.let { heroPicture(context, it) }
+        val next = if (info.cover == Cover.Favorites) washed(null) else url?.let { heroPicture(context, it) }
+        if (next == null && picture == null) return@LaunchedEffect
+        progress.snapTo(0f)
+        before = picture
+        picture = next
+        progress.animateTo(1f, tween(300, easing = LinearEasing))
+        before = null
     }
-    Crossfade(picture, modifier.align(Alignment.TopEnd).size(ART_WIDTH.dp, ART_HEIGHT.dp), tween(400), label = "hero") { shown ->
-        if (shown != null) Image(shown, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
-    }
+    Spacer(
+        Modifier.align(Alignment.TopEnd).size(ART_WIDTH.dp, ART_HEIGHT.dp).drawBehind {
+            val whole = IntSize(size.width.toInt(), size.height.toInt())
+            val p = progress.value
+            // Both are the page's color at their edges, so the new one can simply come up over the old.
+            before?.let { drawImage(it, dstSize = whole, alpha = if (picture != null) strength else strength * (1f - p)) }
+            picture?.let { drawImage(it, dstSize = whole, alpha = strength * p) }
+        },
+    )
 }
 
 private suspend fun heroPicture(context: Context, url: String): ImageBitmap? {
@@ -157,17 +176,23 @@ private suspend fun washed(cover: Bitmap?): ImageBitmap = withContext(Dispatcher
     fade(0f, h, 0f, h * 0.68f)
     // Behind the top bar, so its words can be read on any picture.
     fade(0f, -h * 0.12f, 0f, h * 0.36f)
-    out.asImageBitmap()
+    // Sent to the graphics card here rather than in the middle of a frame.
+    val sent = if (Build.VERSION.SDK_INT >= 26) runCatching { out.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() else null
+    (sent ?: out).asImageBitmap()
 }
 
 /** What [info] says, at the left of the top of a page, [dimmed] while focus is in the top bar. */
 @Composable
 fun HeroText(info: HeroInfo?, dimmed: Boolean, modifier: Modifier = Modifier) {
     val light by animateFloatAsState(if (dimmed) 0.5f else 1f, tween(200), label = "hero text")
+    val arrival = remember { Animatable(1f) }
+    LaunchedEffect(info) {
+        arrival.snapTo(0f)
+        arrival.animateTo(1f, tween(200, easing = LinearEasing))
+    }
     Box(modifier.padding(start = ScreenPadding).size(400.dp, 358.dp), contentAlignment = Alignment.CenterStart) {
-        Crossfade(info, animationSpec = tween(250), label = "hero words") { shown ->
-            if (shown == null) return@Crossfade
-            Column(Modifier.graphicsLayer { alpha = light }) {
+        info?.let { shown ->
+            Column(Modifier.graphicsLayer { alpha = light * arrival.value; compositingStrategy = CompositingStrategy.ModulateAlpha }) {
                 if (shown.eyebrow != null) {
                     Text(shown.eyebrow, style = MaterialTheme.typography.labelLarge, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))

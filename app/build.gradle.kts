@@ -6,12 +6,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// A release build signs with the key in keystore.properties when there is one
-// (storeFile, storePassword, keyAlias, keyPassword), and with the debug key
-// otherwise, so a sideloaded release APK always installs.
+// A release build signs with the key named in a keystore.properties, here or in
+// .aurral-tv in the home folder (storeFile, storePassword, keyAlias, keyPassword),
+// and with the debug key when there is none, so a sideloaded APK always installs.
+// An update installs over an earlier build only when both have the same key.
 val keystoreProperties = Properties().apply {
-    val file = rootProject.file("keystore.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+    listOf(rootProject.file("keystore.properties"), File(System.getProperty("user.home"), ".aurral-tv/keystore.properties"))
+        .firstOrNull { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {

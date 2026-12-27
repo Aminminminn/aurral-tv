@@ -37,7 +37,8 @@ fun AppRoot(player: PlayerController, nowPlayingRequests: Int) {
     val menu = remember { MenuHost() }
 
     CompositionLocalProvider(LocalApp provides app, LocalPlayer provides player, LocalMenu provides menu) {
-        Box(Modifier.fillMaxSize().background(AurralColors.Background)) {
+        // The window has the page's color already; painting it again would cost every frame.
+        Box(Modifier.fillMaxSize()) {
             val signedIn = session
             val currentApi = api
             val askWho by app.askWhoIsListening.collectAsState()

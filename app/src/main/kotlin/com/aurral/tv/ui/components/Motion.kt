@@ -1,5 +1,8 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.AnimationSpec
 import com.aurral.tv.ui.AurralColors
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -58,9 +61,18 @@ fun MotionIn(key: Any?, modifier: Modifier = Modifier, offset: Dp = 0.dp, conten
     Box(modifier.motionIn(key, offset)) { content() }
 }
 
+/**
+ * How lists move under the focus: off at once, then coming to rest. A spring
+ * keeps its speed when the next press comes before it has, so holding a key
+ * runs through a list evenly.
+ */
+private val Glide: AnimationSpec<Float> = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.5f)
+
 /** Keeps whatever has focus with its leading edge [pin] pixels from the start of the list, which moves under it. */
 @OptIn(ExperimentalFoundationApi::class)
 private class Pinned(private val pin: Float) : BringIntoViewSpec {
+    @Deprecated("Still what sets the pace")
+    override val scrollAnimationSpec = Glide
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - pin
 }
 
@@ -80,6 +92,8 @@ fun PinnedScrolling(pin: Dp, content: @Composable () -> Unit) {
 /** Has the row in focus stay in the middle of its list, once the list can move. */
 @OptIn(ExperimentalFoundationApi::class)
 internal object InTheMiddle : BringIntoViewSpec {
+    @Deprecated("Still what sets the pace")
+    override val scrollAnimationSpec = Glide
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset + size / 2 - containerSize / 2
 }
 

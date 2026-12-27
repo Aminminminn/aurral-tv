@@ -61,7 +61,7 @@ fun CollectionPage(
     val player = LocalPlayer.current
     val here = player.current != null && tracks.any { it.key == player.current?.key }
     Box(Modifier.fillMaxSize()) {
-        if (info.backdrop) HeroArt(HeroInfo(info.title, artwork = info.artwork, cover = info.cover), Modifier.alpha(0.35f))
+        if (info.backdrop) HeroArt(HeroInfo(info.title, artwork = info.artwork, cover = info.cover), strength = 0.35f)
         Column(Modifier.padding(start = ScreenPadding, top = 168.dp).width(273.dp)) {
             val art = Modifier.padding(start = 67.dp).size(144.dp)
             if (info.cover == Cover.Favorites) FavoritesCover(art) else Artwork(info.artwork, art, sizeHint = 144.dp, placeholder = info.placeholder)
