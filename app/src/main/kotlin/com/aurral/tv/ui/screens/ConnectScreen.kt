@@ -35,7 +35,6 @@ import com.aurral.tv.R
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.withProxyHeaders
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.aurral.tv.core.Bootstrap
 import com.aurral.tv.core.LoginResponse
 import com.aurral.tv.core.Session
@@ -119,8 +118,7 @@ fun ConnectScreen() {
         error = null
         scope.launch {
             try {
-                val host = setOfNotNull(serverUrl.toHttpUrlOrNull()?.host)
-                val api = AurralApi(app.http.withProxyHeaders(host, headers), serverUrl)
+                val api = AurralApi(app.http.withProxyHeaders(listOf(serverUrl), headers), serverUrl)
                 val login = if (step == Step.Code) api.pair(code.trim()) else api.login(username.trim(), password)
                 finish(serverUrl, boot, login)
             } catch (e: ApiException) {

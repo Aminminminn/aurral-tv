@@ -332,11 +332,13 @@ private fun withoutOwnParams(path: String): String {
  * A path another player sent, relative to `/api` as streams are. Null for
  * another host's address, which this TV won't fetch for it.
  */
-private fun apiPath(raw: String): String? {
-    if (!raw.startsWith("/") || raw.startsWith("//") || '\\' in raw) return null
-    if (".." in raw.substringBefore('?').split('/')) return null
-    return withoutOwnParams(if (raw.startsWith("/api/")) raw.removePrefix("/api") else raw)
-}
+private fun apiPath(raw: String): String? =
+    if (isServerPath(raw)) withoutOwnParams(if (raw.startsWith("/api/")) raw.removePrefix("/api") else raw) else null
+
+private fun isServerPath(raw: String): Boolean =
+    raw.startsWith("/") && !raw.startsWith("//") && '\\' !in raw &&
+        // A URL reads %2e as a dot too.
+        ".." !in raw.substringBefore('?').replace("%2e", ".", ignoreCase = true).split('/')
 
 private fun String?.within(limit: Int): String? = takeIf { it != null && it.isNotEmpty() && it.length <= limit }
 
@@ -374,6 +376,7 @@ fun ConnectTrack.toTrack(): Track? {
     val library = LIBRARY_STREAM.find(path)
     val playlist = PLAYLIST_STREAM.find(path)
     val libraryId = library?.let { decodeSegment(it.groupValues[2]) }
+    val albumId = libraryAlbumId ?: library?.let { decodeSegment(it.groupValues[1]) }
     return Track(
         key = when {
             isPreview -> "clip:$id"
@@ -387,14 +390,17 @@ fun ConnectTrack.toTrack(): Track? {
         streamPath = path.takeUnless { isPreview },
         // A clip isn't a stream, and its path starts at the server's root.
         previewUrl = "/api$path".takeIf { isPreview },
-        artworkUrl = artwork?.takeIf { it.isNotBlank() },
+        // As with the song, no other host's address; a Library song has its album's cover instead.
+        artworkUrl = artwork?.takeIf { it.isNotBlank() }?.let { sent ->
+            sent.takeIf(::isServerPath) ?: albumId?.let { "/api/library/albums/${urlSegment(it)}/cover" }
+        },
         durationMs = durationMs?.toLong()?.takeIf { it > 0 },
         format = streamFormat,
         artistMbid = artistMbid,
         albumMbid = albumMbid,
         trackMbid = trackMbid,
         libraryTrackId = libraryTrackId ?: libraryId,
-        libraryAlbumId = libraryAlbumId ?: library?.let { decodeSegment(it.groupValues[1]) },
+        libraryAlbumId = albumId,
         libraryArtistId = libraryArtistId,
         favoriteId = favoriteId,
         reportPlays = recordHistory && !isPreview,

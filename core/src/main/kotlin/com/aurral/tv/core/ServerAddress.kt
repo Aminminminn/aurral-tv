@@ -1,5 +1,8 @@
 package com.aurral.tv.core
 
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 /**
  * Turns what someone typed with a remote into server origins to try, best
  * guess first. "192.168.1.20:3001" tries http, then https. "music.example.com"
@@ -41,7 +44,8 @@ object ServerAddress {
 
     /** Hosts a home network serves, where Aurral usually runs on plain http. */
     fun isLocal(host: String): Boolean {
-        if (host == "localhost" || host.startsWith("[")) return true
+        if (host == "localhost") return true
+        if (host.startsWith("[")) return isLocalIpv6(host)
         if (ipv4.matches(host)) {
             val parts = host.split('.').map { it.toInt() }
             return parts[0] == 10 || parts[0] == 127 ||
@@ -52,5 +56,27 @@ object ServerAddress {
         }
         return !host.contains('.') ||
             listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net").any { host.endsWith(it) }
+    }
+
+    /** This device, private (fc00::/7, Tailscale's included) and link-local (fe80::/10) addresses. Any other can be on the internet. */
+    private fun isLocalIpv6(host: String): Boolean {
+        // OkHttp writes each address one way, and an IPv4 one in IPv6 form as plain IPv4.
+        val address = "http://$host".toHttpUrlOrNull()?.host ?: return false
+        if (':' !in address) return isLocal(address)
+        if (address == "::1") return true
+        val first = address.substringBefore(':').toIntOrNull(16) ?: return false
+        return first in 0xfc00..0xfdff || first in 0xfe80..0xfebf
+    }
+
+    /**
+     * [serverUrl], or its https form when a request to it [answered] there: a
+     * proxy that sends http on to https. Passwords don't follow redirects, so
+     * they have to go to the https address in the first place. A redirect to
+     * another host, or to anything but https, changes nothing.
+     */
+    internal fun afterRedirect(serverUrl: String, answered: HttpUrl): String {
+        val asked = serverUrl.toHttpUrlOrNull() ?: return serverUrl
+        if (asked.isHttps || !answered.isHttps || asked.host != answered.host) return serverUrl
+        return asked.newBuilder().scheme("https").port(answered.port).build().toString().trimEnd('/')
     }
 }

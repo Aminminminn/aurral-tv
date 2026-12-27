@@ -58,9 +58,19 @@ class PlayerConnectTest {
     }
 
     @Test fun `only this server's paths play`() {
-        for (src in listOf("https://evil.example/a.mp3", "//evil.example/a.mp3", "", "/api/../secret", "\\\\evil")) {
+        for (src in listOf("https://evil.example/a.mp3", "//evil.example/a.mp3", "", "/api/../secret", "/api/%2E%2e/secret", "\\\\evil")) {
             assertNull(src, ConnectTrack(id = "1", src = src).toTrack())
         }
+    }
+
+    @Test fun `only this server's artwork is loaded`() {
+        fun artwork(sent: String?, src: String = "/api/playlists/stream/9") = ConnectTrack(id = "1", src = src, artwork = sent).toTrack()!!.artworkUrl
+        for (sent in listOf("/api/library/albums/7/cover?v=2", "/api/playlists/artwork/3")) assertEquals(sent, artwork(sent))
+        for (sent in listOf("https://evil.example/a.jpg", "http://192.168.1.1/reboot", "//evil.example/a.jpg", "file:///a", "/api/../a", "\\\\evil", " ", null)) {
+            assertNull(sent, artwork(sent))
+        }
+        // A Library song still has a cover to show.
+        assertEquals("/api/library/albums/7/cover", artwork("https://covers.example/a.jpg", "/api/library/stream/7/42"))
     }
 
     @Test fun `commands are read with ids as numbers or text`() {
@@ -184,6 +194,23 @@ class PlayerConnectTest {
             assertEquals("subscribe", ends[1].next()?.get("type")?.jsonPrimitive?.content)
             job.cancelAndJoin()
             assertFalse(socket.send("late"))
+        }
+    }
+
+    @Test fun `the socket takes its proxy headers to no other host`() = runBlocking {
+        MockWebServer().use { server ->
+            MockWebServer().use { other ->
+                server.start()
+                other.start()
+                val away = okhttp3.Headers.headersOf("Location", other.url("/ws").toString())
+                repeat(2) { server.enqueue(MockResponse(code = 307, headers = away)) }
+                val session = Session(server.url("/").toString(), "t", headers = mapOf("CF-Access" to "id"))
+                val job = launch(Dispatchers.Default) { PlayerConnectSocket(OkHttpClient(), session, {}, {}, retryBaseMs = 10).run() }
+                // The second try only comes once the first is over.
+                repeat(2) { assertEquals("id", server.takeRequest(5, TimeUnit.SECONDS)?.headers?.get("CF-Access")) }
+                job.cancelAndJoin()
+                assertEquals(0, other.requestCount)
+            }
         }
     }
 

@@ -27,8 +27,8 @@ android {
         applicationId = "com.aurral.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.6.4"
+        versionCode = 22
+        versionName = "0.6.5"
     }
 
     signingConfigs {
@@ -112,6 +112,9 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+
+    // Media3 brings an older Guava, which has a known vulnerability (GHSA-xxph-c9ww-hj94).
+    constraints { implementation(libs.guava) }
 
     testImplementation(libs.junit)
 }

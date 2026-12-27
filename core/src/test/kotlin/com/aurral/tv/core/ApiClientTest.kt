@@ -3,10 +3,12 @@ package com.aurral.tv.core
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -185,6 +187,55 @@ class ApiClientTest {
         val second = other.takeRequest()
         assertNull(second.headers["CF-Access-Client-Id"])
         assertNull(second.headers["Authorization"])
+    }
+
+    @Test fun `passwords, codes and tokens don't follow a redirect`() = runTest {
+        val api = AurralApi(http, base())
+        val sends = listOf<suspend () -> Any?>(
+            { api.login("sam", "hunter2") },
+            { api.pair("123456") },
+            { api.changePassword("old", "new") },
+            { api.linkScrobbler("listenbrainz", "t") },
+        )
+        for (send in sends) for (code in listOf(302, 307, 308)) {
+            server.enqueue(MockResponse(code = code, headers = okhttp3.Headers.headersOf("Location", other.url("/api/auth/login").toString())))
+            try {
+                send()
+                fail("expected an error")
+            } catch (e: ApiException) {
+                assertEquals(code, e.status)
+                assertTrue(e.message, e.message.contains("another address"))
+            }
+        }
+        assertEquals(sends.size * 3, server.requestCount)
+        assertEquals(0, other.requestCount)
+    }
+
+    @Test fun `sign-in still works, with proxy headers for the server itself`() = runTest {
+        server.enqueue(MockResponse(body = """{"token":"t","user":{"id":1,"username":"sam"}}"""))
+        val login = AurralApi(http.withProxyHeaders(listOf(base()), mapOf("CF-Access" to "id")), base()).login("sam", "hunter2")
+        assertEquals("t", login.token)
+        val request = server.takeRequest()
+        assertEquals("id", request.headers["CF-Access"])
+        assertEquals("""{"username":"sam","password":"hunter2"}""", request.body!!.utf8())
+    }
+
+    @Test fun `probing keeps proxy headers from another port of the same host`() = runTest {
+        server.enqueue(MockResponse(code = 307, headers = okhttp3.Headers.headersOf("Location", other.url("/api/health/bootstrap").toString())))
+        other.enqueue(MockResponse(body = """{"status":"ok","authRequired":true,"api":{"version":2}}"""))
+        AurralApi.probe(http, base(), mapOf("CF-Access" to "id"))
+        assertEquals("id", server.takeRequest().headers["CF-Access"])
+        assertNull(other.takeRequest().headers["CF-Access"])
+    }
+
+    @Test fun `proxy headers follow a standard http server to https, and nothing else`() {
+        fun takes(server: String, url: String) = takesProxyHeaders(server, url.toHttpUrl())
+        assertTrue(takes("http://nas.lan/aurral", "http://nas.lan/api/x"))
+        assertTrue(takes("http://nas.lan", "https://nas.lan/api/x"))
+        assertFalse(takes("https://nas.lan", "http://nas.lan/api/x"))
+        assertFalse(takes("http://nas.lan:3001", "https://nas.lan/api/x"))
+        assertFalse(takes("https://nas.lan", "https://nas.lan:8443/api/x"))
+        assertFalse(takes("https://nas.lan", "https://evil.example/api/x"))
     }
 
     @Test fun `loudness comes from a HEAD request's header`() = runTest {

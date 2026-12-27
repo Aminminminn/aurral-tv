@@ -27,7 +27,8 @@ class PlayerConnectSocket(
 ) {
     // A connection that dies without a close, as on a network change, only
     // shows up as a ping without an answer.
-    private val client = http.newBuilder().pingInterval(30, TimeUnit.SECONDS).build()
+    // Redirects aren't followed: they would take the proxy headers to another host.
+    private val client = http.newBuilder().pingInterval(30, TimeUnit.SECONDS).followRedirects(false).build()
 
     @Volatile private var live: WebSocket? = null
     @Volatile private var attempts = 0

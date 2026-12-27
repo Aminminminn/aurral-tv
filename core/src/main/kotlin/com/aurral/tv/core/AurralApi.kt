@@ -124,18 +124,27 @@ fun OkHttpClient.forSession(session: () -> Session?): OkHttpClient =
     }.build()
 
 /**
- * A client that also sends [headers] to [hosts], once per hop, for a server
- * behind a proxy before there is a session to carry them.
+ * A client that also sends [headers] to [servers], once per hop, for a server
+ * behind a proxy before there is a session to carry them. They are secrets, so
+ * they go to those servers' own origins only, not to another port of the host.
  */
-fun OkHttpClient.withProxyHeaders(hosts: Set<String>, headers: Map<String, String>): OkHttpClient =
+fun OkHttpClient.withProxyHeaders(servers: Collection<String>, headers: Map<String, String>): OkHttpClient =
     if (headers.isEmpty()) this
     else newBuilder().addNetworkInterceptor { chain ->
         val request = chain.request()
-        if (request.url.host !in hosts) return@addNetworkInterceptor chain.proceed(request)
+        if (servers.none { takesProxyHeaders(it, request.url) }) return@addNetworkInterceptor chain.proceed(request)
         val builder = request.newBuilder()
         headers.forEach { (name, value) -> builder.header(name, value) }
         chain.proceed(builder.build())
     }.build()
+
+/** Whether [url] is at [server]'s origin, or at the standard https one its standard http one redirects to. */
+internal fun takesProxyHeaders(server: String, url: HttpUrl): Boolean {
+    val origin = server.toHttpUrlOrNull() ?: return false
+    if (url.host != origin.host) return false
+    return (url.scheme == origin.scheme && url.port == origin.port) ||
+        (!origin.isHttps && origin.port == 80 && url.isHttps && url.port == 443)
+}
 
 /** The result of finding an Aurral server at an address someone typed. */
 data class ServerProbe(val serverUrl: String, val bootstrap: Bootstrap)
@@ -186,6 +195,10 @@ class AurralApi(
         params: Map<String, Any?> = emptyMap(),
         body: String? = null,
         timeoutMs: Long? = null,
+        /** False for a request with a password or another secret in its body, which a redirect would send elsewhere. */
+        followRedirects: Boolean = true,
+        /** Told the address that answered, after any redirects. */
+        onAnswer: ((HttpUrl) -> Unit)? = null,
     ): String {
         val requestBody: RequestBody? = when {
             body != null -> body.toRequestBody(JSON)
@@ -197,14 +210,18 @@ class AurralApi(
             .method(method, requestBody)
             .header("Accept", "application/json")
             .build()
-        val client = if (timeoutMs != null) http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else http
+        val base = if (followRedirects) http else noRedirects
+        val client = if (timeoutMs != null) base.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else base
         val text: String
         val code: Int
         try {
             // The body is read here too, so all of it happens off the caller's
             // thread: Android refuses network reads on the main thread.
             val (status, body) = withContext(Dispatchers.IO) {
-                client.newCall(request).executeAsync().use { response -> response.code to response.body.string() }
+                client.newCall(request).executeAsync().use { response ->
+                    onAnswer?.invoke(response.request.url)
+                    response.code to response.body.string()
+                }
             }
             code = status
             text = body
@@ -212,6 +229,9 @@ class AurralApi(
             throw e
         } catch (e: IOException) {
             throw ApiException(0, "Can't reach the server. Check that it's on and the address is right.")
+        }
+        if (!followRedirects && code in 300..399) {
+            throw ApiException(code, "The server sent this to another address, so nothing secret was passed on. Connect with the server's own address, starting with https:// if it uses that.")
         }
         if (code !in 200..299) {
             val (label, message) = errorOf(text)
@@ -255,14 +275,19 @@ class AurralApi(
 
     // ------------------------------------------------------------ auth
 
-    suspend fun bootstrap(): Bootstrap = decode(call("GET", "health/bootstrap", timeoutMs = 10_000))
+    suspend fun bootstrap(onAnswer: ((HttpUrl) -> Unit)? = null): Bootstrap =
+        decode(call("GET", "health/bootstrap", timeoutMs = 10_000, onAnswer = onAnswer))
+
+    /** Sends a [body] that holds a secret, to this server and nowhere it redirects to. */
+    private suspend fun callWithSecret(method: String, path: String, body: JsonObject): String =
+        call(method, path, body = body.toString(), followRedirects = false)
 
     suspend fun login(username: String, password: String): LoginResponse =
-        send("POST", "auth/login", buildJsonObject { put("username", username); put("password", password) })
+        decode(callWithSecret("POST", "auth/login", buildJsonObject { put("username", username); put("password", password) }))
 
     /** Trade a one-time pairing code, made on a device already signed in, for a session. */
     suspend fun pair(code: String): LoginResponse =
-        send("POST", "auth/pair", buildJsonObject { put("code", code) })
+        decode(callWithSecret("POST", "auth/pair", buildJsonObject { put("code", code) }))
 
     suspend fun me(): MeResponse = get("auth/me")
 
@@ -638,20 +663,20 @@ class AurralApi(
 
     /** [service] is `listenbrainz` or `koito`. */
     suspend fun linkScrobbler(service: String, token: String): ScrobbleLink =
-        send("PUT", "scrobbling/${urlSegment(service)}/link", buildJsonObject { put("token", token.trim()) })
+        decode(callWithSecret("PUT", "scrobbling/${urlSegment(service)}/link", buildJsonObject { put("token", token.trim()) }))
 
     suspend fun unlinkScrobbler(service: String) {
         call("DELETE", "scrobbling/${urlSegment(service)}/link")
     }
 
     suspend fun changePassword(currentPassword: String, newPassword: String) {
-        call(
+        callWithSecret(
             "POST",
             "users/me/password",
-            body = buildJsonObject {
+            buildJsonObject {
                 put("currentPassword", currentPassword)
                 put("newPassword", newPassword)
-            }.toString(),
+            },
         )
     }
 
@@ -799,11 +824,12 @@ class AurralApi(
         suspend fun probe(http: OkHttpClient, input: String, headers: Map<String, String> = emptyMap()): ServerProbe {
             val candidates = ServerAddress.candidates(input)
             if (candidates.isEmpty()) throw ApiException(0, "Enter your server's address, like 192.168.1.20:3001.")
-            val client = http.withProxyHeaders(candidates.mapNotNull { it.toHttpUrlOrNull()?.host }.toSet(), headers)
+            val client = http.withProxyHeaders(candidates, headers)
             var lastError: ApiException? = null
             for (candidate in candidates) {
+                var serverUrl = candidate
                 val bootstrap = try {
-                    AurralApi(client, candidate).bootstrap()
+                    AurralApi(client, candidate).bootstrap { serverUrl = ServerAddress.afterRedirect(candidate, it) }
                 } catch (e: ApiException) {
                     lastError = e
                     continue
@@ -823,7 +849,7 @@ class AurralApi(
                 if (bootstrap.onboardingRequired) {
                     throw ApiException(200, "Finish setting up Aurral in a web browser first, then connect again.")
                 }
-                return ServerProbe(candidate, bootstrap)
+                return ServerProbe(serverUrl, bootstrap)
             }
             val failure = lastError ?: ApiException(0, "Can't reach the server.")
             // A public address is tried over https only; say how to choose http.

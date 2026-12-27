@@ -1,6 +1,7 @@
 package com.aurral.tv.core
 
 import kotlinx.serialization.decodeFromString
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,6 +43,29 @@ class ServerAddressTest {
             assertTrue(it, ServerAddress.isLocal(it))
         }
         listOf("8.8.8.8", "music.example.com", "172.40.1.1").forEach { assertFalse(it, ServerAddress.isLocal(it)) }
+    }
+
+    @Test fun `only private IPv6 addresses count as local`() {
+        listOf("[::1]", "[0:0:0:0:0:0:0:1]", "[fd7a:115c:a1e0::1]", "[FC00::1]", "[fe80::1]", "[febf::1]", "[::ffff:192.168.1.20]").forEach {
+            assertTrue(it, ServerAddress.isLocal(it))
+        }
+        listOf("[2607:f8b0:4005:805::200e]", "[2001:db8::1]", "[fec0::1]", "[::ffff:8.8.8.8]", "[::]", "[fd]", "[").forEach {
+            assertFalse(it, ServerAddress.isLocal(it))
+        }
+        assertEquals(listOf("https://[2607:f8b0::1]:3001"), ServerAddress.candidates("[2607:f8b0::1]:3001"))
+        assertEquals(listOf("http://[fd00::1]:3001", "https://[fd00::1]:3001"), ServerAddress.candidates("[fd00::1]:3001"))
+    }
+
+    @Test fun `a redirect only ever moves a server from http to https on its own host`() {
+        fun after(server: String, answered: String) = ServerAddress.afterRedirect(server, answered.toHttpUrl())
+        val path = "/api/health/bootstrap"
+        assertEquals("https://nas.lan", after("http://nas.lan", "https://nas.lan$path"))
+        assertEquals("https://nas.lan:8443/aurral", after("http://nas.lan:3001/aurral", "https://nas.lan:8443/aurral$path"))
+        assertEquals("http://nas.lan", after("http://nas.lan", "http://nas.lan$path"))
+        assertEquals("http://nas.lan", after("http://nas.lan", "http://nas.lan:8080$path"))
+        assertEquals("http://nas.lan", after("http://nas.lan", "https://evil.example$path"))
+        assertEquals("https://nas.lan", after("https://nas.lan", "http://nas.lan$path"))
+        assertEquals("https://nas.lan", after("https://nas.lan", "https://nas.lan:8443$path"))
     }
 
     @Test fun `other schemes are refused`() {
