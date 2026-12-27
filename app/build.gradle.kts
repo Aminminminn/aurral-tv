@@ -64,6 +64,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The release with src/walk in it, which works the app by itself for measurements.
+    if (providers.gradleProperty("walk").isPresent) {
+        sourceSets.getByName("release") {
+            kotlin.directories.add("src/walk/kotlin")
+            manifest.srcFile("src/walk/AndroidManifest.xml")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

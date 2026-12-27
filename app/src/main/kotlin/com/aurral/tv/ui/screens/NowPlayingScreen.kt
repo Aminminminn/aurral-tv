@@ -64,7 +64,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import coil3.compose.AsyncImage
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.Lyrics

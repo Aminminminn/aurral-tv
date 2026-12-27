@@ -1,8 +1,27 @@
 # Compiled ahead of time once installed, so a screen's first showing isn't run
-# through the interpreter. Compose and the other AndroidX libraries bring their own.
+# through the interpreter. Compose brings a profile of its own, but with only
+# that one a Fire TV drops one frame in five while a page scrolls the first time.
 HSPLcom/aurral/tv/**->**(**)**
 Lcom/aurral/tv/**;
+HSPLandroidx/compose/**->**(**)**
+Landroidx/compose/**;
+HSPLandroidx/tv/**->**(**)**
+Landroidx/tv/**;
+HSPLandroidx/collection/**->**(**)**
+Landroidx/collection/**;
+HSPLandroidx/activity/**->**(**)**
+Landroidx/activity/**;
+HSPLandroidx/lifecycle/**->**(**)**
+Landroidx/lifecycle/**;
 HSPLcoil3/**->**(**)**
 Lcoil3/**;
+HSPLkotlin/**->**(**)**
+Lkotlin/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
 HSPLkotlinx/serialization/**->**(**)**
 Lkotlinx/serialization/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;

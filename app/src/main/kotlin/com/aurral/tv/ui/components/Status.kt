@@ -70,7 +70,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.data.friendly
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons

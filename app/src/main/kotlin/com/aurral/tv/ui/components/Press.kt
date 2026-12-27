@@ -150,7 +150,19 @@ internal object FocusLog {
     private const val TAG = "AurralFocus"
     private val on = runCatching { Log.isLoggable(TAG, Log.DEBUG) }.getOrDefault(false)
 
+    /** What has focus, the latest last: a menu over a page has its own. */
+    private val held = ArrayList<String>()
+
+    /** The item with focus now. Only known while the log is on. */
+    @get:Synchronized
+    val now: String? get() = held.lastOrNull()
+
     fun write(key: String, focused: Boolean) {
-        if (on) Log.d(TAG, (if (focused) "+" else "-") + key)
+        if (!on) return
+        synchronized(this) {
+            if (key == "menu") held.removeAll { it.startsWith("menu:") } else held.remove(key)
+            if (focused) held.add(key)
+        }
+        Log.d(TAG, (if (focused) "+" else "-") + key)
     }
 }

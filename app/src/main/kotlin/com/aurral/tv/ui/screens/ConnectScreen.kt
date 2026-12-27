@@ -30,7 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.R
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.AurralApi

@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibArtist

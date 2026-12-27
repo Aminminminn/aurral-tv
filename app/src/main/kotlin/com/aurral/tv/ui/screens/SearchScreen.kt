@@ -22,7 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.core.BrowseCategory
 import com.aurral.tv.core.CatalogAlbum
 import com.aurral.tv.core.CatalogArtist

@@ -1,6 +1,6 @@
 package com.aurral.tv.ui.screens
 
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import androidx.tv.material3.MaterialTheme
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.components.rememberFocus

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only adb, or an app signed with the same key, can start this. -->
+    <instrumentation
+        android:name="com.aurral.tv.walk.Walk"
+        android:targetPackage="${applicationId}" />
+</manifest>

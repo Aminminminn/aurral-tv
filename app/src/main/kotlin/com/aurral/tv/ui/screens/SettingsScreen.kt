@@ -34,7 +34,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.SwitchDefaults
-import androidx.tv.material3.Text
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.BuildConfig
 import com.aurral.tv.core.normalizeDiscoverLayout
 import com.aurral.tv.data.query
