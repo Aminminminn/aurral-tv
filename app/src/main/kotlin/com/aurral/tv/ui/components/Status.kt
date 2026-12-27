@@ -280,14 +280,14 @@ fun BoxScope.ToastHost(toaster: Toaster) {
         visible = message != null,
         enter = fadeIn(tween(200)) + slideInVertically { -it / 2 },
         exit = fadeOut(tween(200)),
-        modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp),
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 48.dp),
     ) {
         Box(
             Modifier
                 .defaultMinSize(minWidth = 220.dp, minHeight = 48.dp)
                 .widthIn(max = 340.dp)
                 .background(AurralColors.Toast, RoundedCornerShape(4.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) { Text(last, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }

@@ -4,14 +4,15 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -36,6 +37,12 @@ import kotlinx.coroutines.delay
 /** Where the list under the hero starts, and how far below that a shelf in focus stops: its heading is always at the same height. */
 internal val HeroListTop = 290.dp
 internal val ShelfPin = 20.dp
+
+/** A shelf stops a little below the list's top, where the last pixels of the one before it would still show. */
+internal fun Modifier.underHero(list: LazyListState): Modifier = drawWithContent {
+    val top = if (list.firstVisibleItemIndex > 0) 14.dp.toPx() else 0f
+    clipRect(top = top) { this@drawWithContent.drawContent() }
+}
 
 private const val YOUR_RADIO = "Your Radio"
 
@@ -141,7 +148,7 @@ fun HomeScreen() {
             val list = rememberLazyListState()
             PinnedScrolling(ShelfPin) {
                 LazyColumn(
-                    Modifier.padding(top = HeroListTop).fillMaxSize().startAtPrimary(),
+                    Modifier.padding(top = HeroListTop).fillMaxSize().underHero(list).startAtPrimary(),
                     state = list,
                     // Enough for the last shelf to come up to where the others stop.
                     contentPadding = PaddingValues(bottom = 60.dp),
@@ -181,13 +188,7 @@ fun HomeScreen() {
                                 )
                             },
                         ) + recent.map { album -> { AlbumShortcut(album) } }
-                        // The first shelf stops where the tiles' last few pixels would still show.
-                        val leaving = Modifier.graphicsLayer {
-                            val end = list.layoutInfo.visibleItemsInfo.find { it.key == "shortcuts" }?.let { it.offset + it.size } ?: return@graphicsLayer
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = ((end - ShelfPin.toPx()) / 48.dp.toPx()).coerceIn(0f, 1f)
-                        }
-                        Column(leaving.fillMaxWidth().wholeSection().staysInRow().padding(start = ScreenPadding, top = 6.5.dp, bottom = 13.5.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.fillMaxWidth().wholeSection().staysInRow().padding(start = ScreenPadding, top = 6.5.dp, bottom = 13.5.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             for (row in tiles.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { row.forEach { it() } }
                         }
                     }

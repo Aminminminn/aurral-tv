@@ -3,12 +3,11 @@ package com.aurral.tv.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import com.aurral.tv.ui.components.Text
-import com.aurral.tv.core.artistSongs
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibArtist
@@ -16,12 +15,14 @@ import com.aurral.tv.core.RadioArtist
 import com.aurral.tv.core.ReleaseGroup
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.artistImagePath
+import com.aurral.tv.core.artistSongs
 import com.aurral.tv.core.favoriteEntityId
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.*
 import com.aurral.tv.ui.components.*
+import com.aurral.tv.ui.components.Text
 import com.aurral.tv.ui.nav.Route
 
 private data class LibrarySide(val artistId: String?, val artist: LibArtist?, val albums: List<LibAlbum>)
@@ -93,7 +94,8 @@ fun ArtistScreen(route: Route.Artist) {
         HeroArt(about)
         HeroText(about, dimmed = LocalBar.current.hasFocus)
         PinnedScrolling(ShelfPin) {
-            LazyColumn(Modifier.padding(top = HeroListTop).fillMaxSize().startAtPrimary(), contentPadding = PaddingValues(bottom = 60.dp)) {
+            val list = rememberLazyListState()
+            LazyColumn(Modifier.padding(top = HeroListTop).fillMaxSize().underHero(list).startAtPrimary(), state = list, contentPadding = PaddingValues(bottom = 60.dp)) {
                 item("buttons") {
                     Row(Modifier.fillMaxWidth().height(61.dp).padding(start = 51.dp, top = 5.dp).staysInRow(), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                         PlayButton(
