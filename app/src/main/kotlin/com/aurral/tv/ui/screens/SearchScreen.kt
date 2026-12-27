@@ -1,5 +1,7 @@
 package com.aurral.tv.ui.screens
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -207,6 +209,16 @@ fun SearchScreen() {
     val state = rememberLazyListState()
     // Another search starts at the top of its results.
     LaunchedEffect(r?.query) { state.scrollToItem(0) }
+    // The keyboard's Search key goes on to the first result, once there is one.
+    var submitted by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(submitted, r) {
+        if (!submitted || r == null || r.isEmpty || r.query != text.value.trim()) return@LaunchedEffect
+        withFrameNanos {}
+        withFrameNanos {}
+        focusManager.moveFocus(FocusDirection.Down)
+        submitted = false
+    }
     PinnedScrolling(SectionTop) {
         LazyColumn(
             Modifier.padding(top = BarBottom).fillMaxSize().fadeTop(20.dp) { state.canScrollBackward },
@@ -221,7 +233,8 @@ fun SearchScreen() {
                     }
                     TextInput(
                         value = if (speak?.listening == true) speak.heard else text.value,
-                        onValueChange = { text.value = it },
+                        onValueChange = { text.value = it; submitted = false },
+                        onSubmit = { submitted = true },
                         placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "What do you want to listen to?",
                         imeAction = ImeAction.Search,
                         leading = Icons.Search,
@@ -262,7 +275,7 @@ private fun SectionHeading(text: String) = Text(text, style = MaterialTheme.typo
 
 /** Before anything is typed: the Library's genres, then Aurral's moods and charts, as colored tiles, four to a row. */
 private fun LazyListScope.browseAll(genres: List<Genre>, categories: List<BrowseCategory>) {
-    val tiles = genres.take(12).map { BrowseTile(it.name, null, Route.Genre(it.name)) } +
+    val tiles = genres.take(12).map { BrowseTile(it.name, null, Route.Genre(it.name), genre = true) } +
         categories.filter { it.playlists.isNotEmpty() }.map { category ->
             BrowseTile(category.name, category.playlists.firstNotNullOfOrNull { it.artworkUrl }, Route.Category(category.id, category.name))
         }
@@ -281,7 +294,7 @@ private fun LazyListScope.browseAll(genres: List<Genre>, categories: List<Browse
     }
 }
 
-private class BrowseTile(val name: String, val artwork: String?, val route: Route)
+private class BrowseTile(val name: String, val artwork: String?, val route: Route, val genre: Boolean = false)
 
 private val TileColors = listOf(0xFFE8115B, 0xFF006450, 0xFF1E3264, 0xFF8D67AB, 0xFFB95D07, 0xFF608108, 0xFF8C1932, 0xFF477D95, 0xFF148A08, 0xFF0D73EC, 0xFFDC148C, 0xFF777777).map { Color(it) }
 
@@ -289,14 +302,21 @@ private val TileColors = listOf(0xFFE8115B, 0xFF006450, 0xFF1E3264, 0xFF8D67AB, 
 private fun Tile(tile: BrowseTile) {
     val nav = LocalNavigator.current
     val shape = RoundedCornerShape(4.dp)
-    Pressable({ nav.push(tile.route) }, Modifier.size(201.dp, 104.dp), focusKey = "tile:${tile.name}") { focused ->
+    // A genre of the Library has no picture of its own, so it borrows its newest album's.
+    val artwork = if (!tile.genre) tile.artwork else query("genre/cover/${tile.name}", staleMs = 60 * 60_000) { api ->
+        api.library("albums", pageSize = 6, sort = "newest", direction = "asc", genre = tile.name).albums.firstNotNullOfOrNull { it.coverUrl }.orEmpty()
+    }.data?.ifEmpty { null }
+    Pressable({ nav.push(tile.route) }, Modifier.size(201.dp, 104.dp), focusKey = if (tile.genre) "genre:${tile.name}" else "tile:${tile.name}") { focused ->
         // The same name always has the same color.
         val color = TileColors[Math.floorMod(tile.name.lowercase().hashCode(), TileColors.size)]
         Box(Modifier.fillMaxSize().focusRing(focused, 4.dp).clip(shape).background(color)) {
-            if (tile.artwork != null) {
-                Artwork(tile.artwork, Modifier.align(Alignment.BottomEnd).offset(12.dp, 8.dp).size(72.dp).graphicsLayer { rotationZ = 25f }, sizeHint = 72.dp, placeholder = Icons.Playlists)
+            if (artwork != null) {
+                Artwork(artwork, Modifier.align(Alignment.BottomEnd).offset(12.dp, 8.dp).size(72.dp).graphicsLayer { rotationZ = 25f }, sizeHint = 72.dp, placeholder = Icons.Playlists)
             }
-            Text(tile.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, top = 9.dp).width(130.dp))
+            Column(Modifier.padding(start = 9.dp, top = 9.dp).width(130.dp)) {
+                Text(tile.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (tile.genre) Text("In your Library", style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

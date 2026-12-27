@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -149,6 +150,11 @@ fun TextInput(
     primary: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    // Set by OK. A field that doesn't open the keyboard on focus has no connection to it
+    // either, so asking to show it does nothing; saying that it does open it connects them.
+    var asked by remember { mutableStateOf(false) }
+    val softKeyboard = LocalSoftwareKeyboardController.current
     // The field keeps its own text state; callers keep a plain String.
     val state = rememberTextFieldState(value)
     val latestOnChange by rememberUpdatedState(onValueChange)
@@ -180,7 +186,13 @@ fun TextInput(
     val fieldModifier = modifier
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier)
-        .onFocusChanged { focused = it.isFocused }
+        .onFocusChanged { focused = it.isFocused; pressed = false; if (!it.isFocused) asked = false }
+        .onPreviewKeyEvent { event ->
+            if (!event.isSelectKey()) return@onPreviewKeyEvent false
+            if (event.type == KeyEventType.KeyDown) pressed = true
+            else if (pressed) { pressed = false; if (asked || keyboardOnFocus) softKeyboard?.show() else asked = true }
+            true
+        }
         .clearOfKeyboard()
     val textStyle = MaterialTheme.typography.bodyMedium.copy(color = AurralColors.Text)
     val cursor = SolidColor(AurralColors.Brand)
@@ -188,7 +200,7 @@ fun TextInput(
         keyboardType = if (password) KeyboardType.Password else keyboardType,
         imeAction = imeAction,
         autoCorrectEnabled = false,
-        showKeyboardOnFocus = keyboardOnFocus,
+        showKeyboardOnFocus = keyboardOnFocus || asked,
     )
     val decorator = TextFieldDecorator { inner ->
         Row(
@@ -216,7 +228,7 @@ fun TextInput(
             modifier = fieldModifier,
             textStyle = textStyle,
             keyboardOptions = keyboard,
-            onKeyboardAction = { onSubmit() },
+            onKeyboardAction = { if (imeAction != ImeAction.Next) softKeyboard?.hide(); onSubmit() },
             cursorBrush = cursor,
             decorator = decorator,
         )
@@ -226,7 +238,7 @@ fun TextInput(
             modifier = fieldModifier,
             textStyle = textStyle,
             keyboardOptions = keyboard,
-            onKeyboardAction = { onSubmit() },
+            onKeyboardAction = { if (imeAction != ImeAction.Next) softKeyboard?.hide(); onSubmit() },
             lineLimits = TextFieldLineLimits.SingleLine,
             cursorBrush = cursor,
             decorator = decorator,
