@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -122,11 +121,10 @@ internal fun IdleContent(
             contentModifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.widthIn(max = 640.dp).alpha(brightness.coerceIn(10, 100) / 100f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Artwork(artworkUrl, Modifier.size(300.dp), sizeHint = 340.dp, placeholder = Icons.Note, shape = RoundedCornerShape(16.dp))
+            Artwork(artworkUrl, Modifier.size(220.dp), sizeHint = 220.dp, placeholder = Icons.Note)
             Spacer(Modifier.height(22.dp))
             Text(
                 title,
-                // On black in light mode too: this screen is there to be dark.
                 color = Color.White,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,

@@ -9,13 +9,13 @@ import com.aurral.tv.core.AurralJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
-/** Every screen the app can show. Top-level screens sit in the side menu. */
+/** Every screen the app can show. Top-level screens are in the top bar. */
 @Serializable
 sealed interface Route {
     @Serializable data object Home : Route
     @Serializable data object Search : Route
     @Serializable data object Library : Route
-    @Serializable data object Discover : Route
+    @Serializable data object Favorites : Route
     @Serializable data object Activity : Route
     @Serializable data object Settings : Route
     @Serializable data object NowPlaying : Route
@@ -44,15 +44,17 @@ sealed interface Route {
 
     @Serializable data class Genre(val name: String) : Route
 
+    /** The playlists of one of Browse's categories, such as a genre or a mood. */
+    @Serializable data class Category(val id: String, val name: String) : Route
+
     /** One page of Settings: account, listening, playback, home or server. */
     @Serializable data class SettingsPage(val page: String) : Route
 }
 
 val Route.isTopLevel: Boolean
-    get() = this is Route.Home || this is Route.Search || this is Route.Library ||
-        this is Route.Discover || this is Route.Activity || this is Route.Settings
+    get() = this is Route.Home || this is Route.Search || this is Route.Library || this is Route.Settings
 
-/** A back stack: the remote's Back button walks it, the side menu resets it. */
+/** A back stack: the remote's Back button walks it, the top bar resets it. */
 @Stable
 class Navigator(initial: List<Route>) {
     val stack = mutableStateListOf<Route>().apply { addAll(initial.ifEmpty { listOf(Route.Home) }) }
@@ -74,7 +76,7 @@ class Navigator(initial: List<Route>) {
         return true
     }
 
-    /** Opens a side-menu section from the top. */
+    /** Opens a page of the top bar from the top. */
     fun select(section: Route) {
         stack.clear()
         stack.add(section)

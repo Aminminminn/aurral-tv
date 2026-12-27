@@ -1,163 +1,19 @@
 package com.aurral.tv.ui.screens
 
-import com.aurral.tv.ui.components.LocalCompactButtons
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.onFocusChanged
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import androidx.compose.runtime.*
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibTrack
 import com.aurral.tv.core.ReleaseGroupDetails
+import com.aurral.tv.core.Session
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.favoriteEntityId
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.query
-import com.aurral.tv.ui.AurralColors
-import com.aurral.tv.ui.Icons
-import com.aurral.tv.ui.LocalApi
-import com.aurral.tv.ui.LocalApp
-import com.aurral.tv.ui.LocalNavigator
-import com.aurral.tv.ui.LocalSession
-import com.aurral.tv.ui.components.ActionButton
-import com.aurral.tv.ui.components.Artwork
-import com.aurral.tv.ui.components.EmptyView
-import com.aurral.tv.ui.components.ErrorView
-import com.aurral.tv.ui.components.Loading
-import com.aurral.tv.ui.components.ScreenPadding
-import com.aurral.tv.ui.components.StillWhenVisibleScrolling
-import com.aurral.tv.ui.components.TrackRow
+import com.aurral.tv.ui.*
+import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import com.aurral.tv.ui.rememberActions
-
-/** The top of a detail page: art on the left, then a label, the title, a line of facts and the buttons. */
-@Composable
-fun DetailHeader(
-    artwork: String?,
-    eyebrow: String,
-    title: String,
-    subtitle: String?,
-    modifier: Modifier = Modifier,
-    round: Boolean = false,
-    placeholder: ImageVector = if (round) Icons.Person else Icons.Album,
-    artSize: Dp = 220.dp,
-    detail: String? = null,
-    buttons: @Composable RowScope.() -> Unit,
-) {
-    // Android TV scrolls a list so the focused button sits a third of the way down,
-    // which pushed the top of the header off the screen. When focus arrives here,
-    // the whole header is brought into view instead, which scrolls back to the top.
-    val keepInView = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
-    Row(
-        modifier
-            .bringIntoViewRequester(keepInView)
-            .onFocusChanged { if (it.hasFocus) scope.launch { delay(60); keepInView.bringIntoView() } }
-            .fillMaxWidth()
-            .padding(horizontal = ScreenPadding, vertical = 28.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Artwork(
-            artwork,
-            Modifier.size(artSize),
-            sizeHint = artSize,
-            placeholder = placeholder,
-            shape = if (round) CircleShape else RoundedCornerShape(14.dp),
-        )
-        Spacer(Modifier.width(36.dp))
-        Column(Modifier.weight(1f)) {
-            Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelMedium, color = AurralColors.Brand)
-            Text(title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.titleMedium, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!detail.isNullOrBlank()) {
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AurralColors.Tertiary,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp).fillMaxWidth(0.8f),
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            // Small enough for a line of them beside the cover; more than fit go on to a second.
-            CompositionLocalProvider(LocalCompactButtons provides true) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
-            }
-        }
-    }
-}
-
-/** A numbered track list under a header, as album, playlist and Browse pages show it. */
-fun LazyListScope.trackList(
-    keyPrefix: String,
-    tracks: List<Track>,
-    numbered: Boolean,
-    onPlay: (Int) -> Unit,
-    onMenu: (Int) -> Unit,
-    showAlbum: Boolean = false,
-    status: (Track) -> String? = { null },
-) {
-    itemsIndexed(tracks, key = { index, track -> "$keyPrefix:$index:${track.key}" }) { index, track ->
-        Box(Modifier.padding(start = ScreenPadding - 14.dp, end = ScreenPadding)) {
-            TrackRow(
-                track,
-                onClick = { onPlay(index) },
-                onLongClick = { onMenu(index) },
-                number = if (numbered) index + 1 else null,
-                showAlbum = showAlbum,
-                focusKey = "$keyPrefix:$index",
-                status = status(track),
-            )
-        }
-    }
-}
-
-fun totalLength(tracks: List<Track>): String? {
-    val ms = tracks.sumOf { it.durationMs ?: 0L }
-    if (ms <= 0) return null
-    val minutes = ms / 60_000
-    return if (minutes >= 60) "${minutes / 60} hr ${minutes % 60} min" else "$minutes min"
-}
-
-fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun AlbumScreen(route: Route.Album) {
@@ -182,69 +38,57 @@ private fun List<LibTrack>.inAlbumOrder(albumId: String) = sortedWith(
 private fun LibraryAlbum(albumId: String, route: Route.Album) {
     val actions = rememberActions()
     val nav = LocalNavigator.current
+    val menu = LocalMenu.current
     val favorites = LocalApp.current.favorites
     val loaded = query("album/$albumId", staleMs = 30_000) { api ->
         val album = api.album(albumId)
         LoadedAlbum(album, api.albumTracks(albumId).inAlbumOrder(albumId).map { it.toTrack(album, albumId) })
     }
-    val data = loaded.data ?: return if (loaded.error != null) ErrorView(loaded.error!!, loaded::refresh) else Loading(holdFocus = true)
+    val data = loaded.data ?: return if (loaded.error != null) ErrorView(loaded.error!!, loaded::refresh) else Loading()
     val album = data.album
     val tracks = data.tracks
+    val title = album?.displayTitle ?: route.title
+    val artist = album?.albumArtist ?: route.artist
     val favoriteId = album?.identityKey?.let { favoriteEntityId("album", it) }
     val missing = tracks.count { !it.isPlayable }
     val artistMbid = tracks.firstNotNullOfOrNull { it.artistMbid } ?: route.artistMbid
+    val from = title to album?.coverUrl
+    val band = coverColor(album?.coverUrl)
 
-    StillWhenVisibleScrolling { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item("header") {
-            DetailHeader(
-                artwork = album?.coverUrl,
-                eyebrow = "Album",
-                title = album?.displayTitle ?: route.title,
-                subtitle = album?.albumArtist ?: route.artist,
-                detail = listOfNotNull(
-                    album?.year,
-                    songCount(tracks.size),
-                    totalLength(tracks),
-                    if (missing > 0) "$missing not downloaded yet" else null,
-                ).joinToString(" · "),
-            ) {
-                ActionButton("Play", Icons.Play, { actions.play(tracks) }, emphasized = true, focusKey = "album:play", primary = true)
-                ActionButton("Shuffle", Icons.Shuffle, { actions.play(tracks, shuffle = true) }, focusKey = "album:shuffle")
-                ActionButton("Radio", Icons.Radio, { actions.radio(album?.displayTitle ?: route.title, albumIds = listOf(albumId)) }, focusKey = "album:radio")
-                if (album != null && missing > 0 && actions.canDownloadMissing(album, artistMbid)) {
-                    ActionButton("Download missing", Icons.Download, {
-                        actions.downloadMissing(album, artistMbid, album.albumArtist ?: route.artist)
-                    }, focusKey = "album:missing")
-                }
-                if (favoriteId != null) {
-                    val starred = favoriteId in favorites
-                    ActionButton(
-                        null,
-                        if (starred) Icons.Favorite else Icons.FavoriteBorder,
-                        { actions.toggleFavorite(favoriteId, album.displayTitle) },
-                        focusKey = "album:favorite",
-                        tint = if (starred) AurralColors.Brand else null,
-                    )
-                }
-                val artistId = album?.artistId
-                if (artistId != null) {
-                    ActionButton(null, Icons.Person, {
-                        nav.push(Route.Artist(libraryId = artistId, name = album.albumArtist ?: route.artist))
-                    }, focusKey = "album:artist")
-                }
-                if (album != null) ActionButton(null, Icons.Info, { actions.aboutAlbum(album, tracks) }, focusKey = "album:about")
-            }
-        }
+    CollectionPage(
+        CollectionInfo(
+            title, artist,
+            facts("Album", album?.year, songCount(tracks.size), if (missing > 0) "$missing not downloaded" else totalLength(tracks)),
+            album?.coverUrl,
+        ),
+        tracks,
+        onPlay = { actions.play(tracks, from = from) },
+        buttons = {
+            if (favoriteId != null) SaveButton(favoriteId in favorites, { actions.toggleFavorite(favoriteId, title) }, focusKey = "album:save")
+            RoundButton(Icons.Shuffle, "Shuffle", { actions.play(tracks, shuffle = true, from = from) }, size = 36.dp, container = AurralColors.Clear, focusKey = "album:shuffle")
+            RoundButton(Icons.More, "More", {
+                menu.show(title, listOfNotNull(
+                    MenuItem("Play next", Icons.PlayNext) { actions.playNext(tracks, title) },
+                    MenuItem("Add to queue", Icons.Queue) { actions.enqueue(tracks, title) },
+                    MenuItem("Add to playlist", Icons.Playlists) { actions.addToPlaylist(title) { tracks } }.takeIf { actions.canEditPlaylists },
+                    MenuItem("Start radio", Icons.Radio) { actions.radio(title, albumIds = listOf(albumId)) },
+                    album?.artistId?.let { id -> MenuItem("Go to artist", Icons.Person) { nav.push(Route.Artist(libraryId = id, name = artist)) } },
+                    MenuItem("Download missing songs", Icons.Download) { if (album != null) actions.downloadMissing(album, artistMbid, artist) }
+                        .takeIf { album != null && missing > 0 && actions.canDownloadMissing(album, artistMbid) },
+                    album?.let { MenuItem("About", Icons.Info) { actions.aboutAlbum(it, tracks) } },
+                ))
+            }, size = 36.dp, iconSize = 18.dp, container = AurralColors.Clear, focusKey = "album:more")
+        },
+    ) {
         if (tracks.isEmpty()) item("empty") { EmptyView("No songs on this album yet") }
         trackList(
-            "albumtrack",
-            tracks,
-            numbered = true,
-            onPlay = { actions.play(tracks, it) },
+            "albumtrack", tracks, thumb = AlbumThumb, band = band,
+            onPlay = { actions.play(tracks, it, from = from) },
             onMenu = { actions.trackMenu(tracks[it], tracks, it) },
-            status = { if (it.isPlayable) null else "Missing" },
+            onSave = { actions.toggleFavorite(tracks[it].favoriteId, tracks[it].title) },
+            status = { if (it.isPlayable) null else "Not downloaded" },
         )
-    } }
+    }
 }
 
 private data class LoadedRelease(val release: ReleaseGroupDetails, val tracks: List<Track>, val libraryAlbumId: String?, val status: String?)
@@ -265,7 +109,7 @@ private fun CatalogAlbum(mbid: String, route: Route.Album) {
             .map { it.toTrack(release) }
         LoadedRelease(release, tracks, lookup?.libraryAlbumId?.takeIf { lookup.inLibrary }, lookup?.status?.takeIf { it.isNotBlank() })
     }
-    val data = loaded.data ?: return if (loaded.error != null) ErrorView(loaded.error!!, loaded::refresh) else Loading(holdFocus = true)
+    val data = loaded.data ?: return if (loaded.error != null) ErrorView(loaded.error!!, loaded::refresh) else Loading()
     if (data.libraryAlbumId != null) return LibraryAlbum(data.libraryAlbumId, route)
 
     val release = data.release
@@ -274,73 +118,46 @@ private fun CatalogAlbum(mbid: String, route: Route.Album) {
     val tracks = checked.data ?: data.tracks
     val artistMbid = release.artistMbid ?: route.artistMbid
     val title = release.title.ifBlank { route.title }
-    val artistName = release.artistName.ifBlank { route.artist }
+    val artist = release.artistName.ifBlank { route.artist }
     val status = requested ?: data.status
+    val cover = release.coverUrl ?: releaseGroupCoverPath(mbid, artist, title)
+    val from = title to cover
+    val band = coverColor(cover)
 
-    StillWhenVisibleScrolling { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item("header") {
-            DetailHeader(
-                artwork = release.coverUrl ?: releaseGroupCoverPath(mbid, artistName, title),
-                eyebrow = release.primaryType ?: "Album",
-                title = title,
-                subtitle = artistName,
-                detail = listOfNotNull(
-                    release.firstReleaseDate?.take(4),
-                    if (tracks.isNotEmpty()) songCount(tracks.size) else null,
-                    totalLength(tracks),
-                    "Not in your Library",
-                ).joinToString(" · "),
-            ) {
-                val previews = tracks.filter { it.isPlayable }
-                if (previews.isNotEmpty()) {
-                    ActionButton("Play previews", Icons.Play, { actions.play(tracks) }, focusKey = "release:play", primary = !session.canRequestHere())
-                }
-                if (session.canRequestHere() && artistMbid != null) {
-                    ActionButton(
-                        status?.replaceFirstChar { it.uppercase() } ?: "Add to Library",
-                        if (status != null) Icons.Check else Icons.Download,
-                        {
-                            actions.launch("Couldn't request the album.") {
-                                val result = api.requestAlbum(mbid, title, artistMbid, artistName)
-                                requested = result.status.ifBlank { "requested" }
-                                actions.toast("Requested $title. Aurral will download it.")
-                            }
-                        },
-                        emphasized = true,
-                        enabled = status == null,
-                        focusKey = "release:request",
-                        primary = true,
-                    )
-                }
-                if (artistMbid != null) {
-                    ActionButton(null, Icons.Person, {
-                        nav.push(Route.Artist(mbid = artistMbid, name = artistName))
-                    }, focusKey = "release:artist")
-                }
-            }
-        }
-        if (!release.overview.isNullOrBlank()) {
-            item("overview") {
-                Text(
-                    release.overview!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AurralColors.Subtle,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 16.dp).fillMaxWidth(0.75f),
+    CollectionPage(
+        CollectionInfo(title, artist, facts(release.primaryType ?: "Album", release.firstReleaseDate?.take(4), songCount(tracks.size).takeIf { tracks.isNotEmpty() }, "Previews"), cover),
+        tracks,
+        onPlay = { actions.play(tracks, from = from) },
+        buttons = {
+            if (session.canRequestHere() && artistMbid != null) {
+                ActionButton(
+                    status?.replaceFirstChar { it.uppercase() } ?: "Add",
+                    if (status != null) Icons.Check else Icons.Download,
+                    {
+                        actions.launch("Couldn't request the album.") {
+                            val result = api.requestAlbum(mbid, title, artistMbid, artist)
+                            requested = result.status.ifBlank { "requested" }
+                            actions.toast("Requested $title. Aurral will download it.")
+                        }
+                    },
+                    enabled = status == null,
+                    focusKey = "release:request",
                 )
             }
-        }
+            if (artistMbid != null) {
+                RoundButton(Icons.Person, "Go to artist", { nav.push(Route.Artist(mbid = artistMbid, name = artist)) }, size = 36.dp, container = AurralColors.Clear, focusKey = "release:artist")
+            }
+        },
+    ) {
         if (tracks.isEmpty()) item("empty") { EmptyView("No track list yet", "MusicBrainz has no track list for this release.") }
         trackList(
-            "releasetrack",
-            tracks,
-            numbered = true,
-            onPlay = { index -> if (tracks[index].isPlayable) actions.play(tracks, index) else actions.trackMenu(tracks[index]) },
+            "releasetrack", tracks, thumb = AlbumThumb, band = band,
+            onPlay = { index -> if (tracks[index].isPlayable) actions.play(tracks, index, from = from) else actions.trackMenu(tracks[index]) },
             onMenu = { actions.trackMenu(tracks[it], tracks, it) },
+            onSave = { actions.toggleFavorite(tracks[it].favoriteId, tracks[it].title) },
+            status = { if (it.isPlayable) null else "No preview" },
         )
-    } }
+    }
 }
 
-private fun com.aurral.tv.core.Session.canRequestHere() = user?.canRequest == true
-
+private fun Session.canRequestHere() = user?.canRequest == true

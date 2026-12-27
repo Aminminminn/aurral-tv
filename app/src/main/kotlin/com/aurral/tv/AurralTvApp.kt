@@ -75,6 +75,9 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
     /** Set while the music waits for the server to come back, to carry on where it was. */
     val waitingForServer = MutableStateFlow(false)
 
+    /** What the queue was started from, for Now Playing to name; null when that isn't known. */
+    val playingFrom = MutableStateFlow<PlayingFrom?>(null)
+
     /** Something asked for by voice, for the signed-in screen to play. */
     val voiceRequest = MutableStateFlow<VoiceRequest?>(null)
 
@@ -98,9 +101,6 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
 
     /** Plays the server hasn't been told about yet. Kept on the TV, so closing the app doesn't lose them. */
     private val outbox by lazy { PlayOutbox(store.heldPlays, { store.heldPlays = it }) }
-
-    /** Checks GitHub for a newer version when asked, from Settings → About. */
-    val updater by lazy { com.aurral.tv.data.Updater(this, scope) }
 
     private val _api = MutableStateFlow<AurralApi?>(null)
     /** The API of the signed-in server, or null while signed out. */
@@ -261,12 +261,16 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
             }
             // Decoding covers on every core of a TV leaves none to draw the screen with.
             .bitmapFactoryMaxParallelism(2)
-            .crossfade(true)
+            // Dozens of covers fading in at once is what makes a shelf stutter.
+            .crossfade(false)
             .build()
 }
 
 /** What Aurral stores as a play's source. */
 private const val PLAY_SOURCE = "google-tv"
+
+/** An album, playlist or mix being played, holding the songs under [keys]. */
+data class PlayingFrom(val label: String, val artwork: String?, val keys: Set<String>, val favorites: Boolean = false)
 
 /** Another of the account's players, as it's called there. */
 data class RemoteController(val clientId: String, val name: String, val isPhone: Boolean)

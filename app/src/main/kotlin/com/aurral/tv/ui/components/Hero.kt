@@ -1,0 +1,187 @@
+package com.aurral.tv.ui.components
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.size.Scale
+import coil3.toBitmap
+import com.aurral.tv.playback.artworkUrl
+import com.aurral.tv.ui.AurralColors
+import com.aurral.tv.ui.HeroBody
+import com.aurral.tv.ui.LocalApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
+
+/** What the top of a page says about the item in focus. */
+@Immutable
+data class HeroInfo(
+    val title: String,
+    /** Such as "Album • 2026 • 12 songs". */
+    val meta: String? = null,
+    val body: String? = null,
+    val artwork: String? = null,
+    /** A small line above the title. */
+    val eyebrow: String? = null,
+    /** In place of artwork, a wash of the Favorites colors. */
+    val cover: Cover = Cover.Artwork,
+)
+
+/** The hero of a page with one. Cards say what it is to show as they get focus. */
+@Stable
+class HeroStage {
+    internal var wanted by mutableStateOf<HeroInfo?>(null)
+    var shown by mutableStateOf<HeroInfo?>(null)
+        internal set
+
+    fun show(info: HeroInfo) {
+        wanted = info
+    }
+}
+
+val LocalHero = staticCompositionLocalOf<HeroStage?> { null }
+
+/** Only once focus has settled for this long does the hero follow it. */
+private const val SETTLE_MS = 250L
+
+@Composable
+fun rememberHeroStage(): HeroStage {
+    val stage = remember { HeroStage() }
+    LaunchedEffect(stage) {
+        snapshotFlow { stage.wanted }.filterNotNull().collectLatest { info ->
+            if (stage.shown != null) delay(SETTLE_MS)
+            stage.shown = info
+        }
+    }
+    return stage
+}
+
+private val FAVORITES = listOf(Color(0xFF4D7C0F), Color(0xFF84CC16), Color(0xFFD9F99D))
+
+/** The Favorites colors, for its cover and its hero. */
+internal fun favoritesBrush() = Brush.linearGradient(FAVORITES)
+
+/** Where the hero's picture is: the top right of the screen, under the top bar. */
+private const val ART_WIDTH = 620
+private const val ART_HEIGHT = 350
+
+/**
+ * The picture of [info], at the top right of a page. It fades into the page to
+ * its left and below. The fades are drawn into the picture once, off the main
+ * thread, so that showing it costs a TV no more than any other picture. The
+ * last one stays until the next has loaded.
+ */
+@Composable
+fun BoxScope.HeroArt(info: HeroInfo?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val api = LocalApi.current
+    val url = info?.artwork?.let { artworkUrl(api, it, 512) }
+    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url, info?.cover) {
+        if (info == null) return@LaunchedEffect
+        picture = if (info.cover == Cover.Favorites) washed(null) else url?.let { heroPicture(context, it) }
+    }
+    Crossfade(picture, modifier.align(Alignment.TopEnd).size(ART_WIDTH.dp, ART_HEIGHT.dp), tween(400), label = "hero") { shown ->
+        if (shown != null) Image(shown, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private suspend fun heroPicture(context: Context, url: String): ImageBitmap? {
+    val request = ImageRequest.Builder(context).data(url)
+        .size(ART_WIDTH, ART_HEIGHT).scale(Scale.FILL).precision(Precision.INEXACT)
+        // Its pixels are drawn from, which a picture in the graphics card's memory doesn't allow.
+        .allowHardware(false).build()
+    val image = SingletonImageLoader.get(context).execute(request).image ?: return null
+    return washed(image.toBitmap())
+}
+
+/** [cover], or the Favorites colors without one, cropped to the hero's shape with its edges fading into the page. */
+private suspend fun washed(cover: Bitmap?): ImageBitmap = withContext(Dispatchers.Default) {
+    val w = ART_WIDTH.toFloat()
+    val h = ART_HEIGHT.toFloat()
+    val out = Bitmap.createBitmap(ART_WIDTH, ART_HEIGHT, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    if (cover != null) {
+        val scale = maxOf(w / cover.width, h / cover.height)
+        val cw = (w / scale).toInt().coerceAtMost(cover.width)
+        val ch = (h / scale).toInt().coerceAtMost(cover.height)
+        val left = (cover.width - cw) / 2
+        // A little above the middle, where faces are.
+        val top = ((cover.height - ch) * 0.4f).toInt()
+        canvas.drawBitmap(cover, Rect(left, top, left + cw, top + ch), RectF(0f, 0f, w, h), paint)
+    } else {
+        paint.shader = LinearGradient(0f, 0f, w, h, FAVORITES.map { it.toArgb() }.toIntArray(), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+    }
+    val page = AurralColors.Background.toArgb()
+    val clear = page and 0x00FFFFFF
+    fun fade(x0: Float, y0: Float, x1: Float, y1: Float) {
+        paint.shader = LinearGradient(x0, y0, x1, y1, page, clear, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+    }
+    paint.shader = null
+    canvas.drawColor((0x26 shl 24) or clear)
+    fade(0f, 0f, w * 0.42f, 0f)
+    fade(0f, h, 0f, h * 0.68f)
+    // Behind the top bar, so its words can be read on any picture.
+    fade(0f, -h * 0.12f, 0f, h * 0.36f)
+    out.asImageBitmap()
+}
+
+/** What [info] says, at the left of the top of a page, [dimmed] while focus is in the top bar. */
+@Composable
+fun HeroText(info: HeroInfo?, dimmed: Boolean, modifier: Modifier = Modifier) {
+    val light by animateFloatAsState(if (dimmed) 0.5f else 1f, tween(200), label = "hero text")
+    Box(modifier.padding(start = ScreenPadding).size(400.dp, 358.dp), contentAlignment = Alignment.CenterStart) {
+        Crossfade(info, animationSpec = tween(250), label = "hero words") { shown ->
+            if (shown == null) return@Crossfade
+            Column(Modifier.graphicsLayer { alpha = light }) {
+                if (shown.eyebrow != null) {
+                    Text(shown.eyebrow, style = MaterialTheme.typography.labelLarge, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(shown.title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!shown.meta.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(shown.meta, style = HeroBody, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!shown.body.isNullOrBlank()) {
+                    Spacer(Modifier.height(7.dp))
+                    Text(shown.body, style = HeroBody, color = AurralColors.Subtle, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 340.dp))
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,9 @@
 package com.aurral.tv.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
+import com.aurral.tv.ui.components.focusRing
+import com.aurral.tv.ui.components.Round
+import com.aurral.tv.ui.components.Pressable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,8 +52,6 @@ import com.aurral.tv.core.SliderColor
 import com.aurral.tv.core.accentOf
 import com.aurral.tv.core.colorCode
 import com.aurral.tv.core.parseColorCode
-import com.aurral.tv.data.AppBackground
-import com.aurral.tv.data.PlayerBackground
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
 import com.aurral.tv.ui.LocalApp
@@ -71,9 +73,9 @@ private val presets = listOf(
     "White" to 0xFFFFFF,
 )
 
-/** What to call the primary color [rgb]: a ready-made one's name, or its code. */
-internal fun primaryColorName(rgb: Int?, light: Boolean): String =
-    if (light && rgb == 0xFFFFFF) "Black" else presets.firstOrNull { it.second == (rgb ?: AURRAL_GREEN) }?.first ?: colorCode(rgb ?: AURRAL_GREEN)
+/** What to call the accent color [rgb]: a ready-made one's name, or its code. */
+internal fun accentName(rgb: Int?): String =
+    presets.firstOrNull { it.second == (rgb ?: AURRAL_GREEN) }?.first ?: colorCode(rgb ?: AURRAL_GREEN)
 
 /** How the app looks. Everything here shows at once, across the whole app. */
 @Composable
@@ -96,56 +98,12 @@ internal fun AppearancePage() {
     var problem by remember(current) { mutableStateOf(false) }
 
     SettingsList {
-        item("title") { PageTitle("Appearance") }
-        item("mode") {
-            SettingChoice(
-                "Mode",
-                null,
-                listOf(false to "Dark", true to "Light"),
-                look.light,
-                "look:mode",
-                primary = true,
-            ) { light -> store.updateAppearance { it.copy(light = light) } }
-        }
-        item("background") {
-            SettingChoice(
-                "Background",
-                "Behind every page. Blurred cover uses the song that's playing, and is plain when nothing is.",
-                listOf(
-                    AppBackground.PLAIN to "Plain",
-                    AppBackground.PURE to if (look.light) "White" else "Black",
-                    AppBackground.COLOR to "Primary color",
-                    AppBackground.COVER to "Blurred cover",
-                ),
-                look.background,
-                "look:background",
-            ) { background -> store.updateAppearance { it.copy(background = background) } }
-        }
-        item("player-background") {
-            SettingChoice(
-                "Now Playing background",
-                null,
-                listOf(
-                    PlayerBackground.FADED to "Faded cover",
-                    PlayerBackground.COVER to "Blurred cover",
-                    PlayerBackground.COLOR to "Primary color",
-                    PlayerBackground.PLAIN to "Plain",
-                ),
-                look.playerBackground,
-                "look:player-background",
-            ) { background -> store.updateAppearance { it.copy(playerBackground = background) } }
-        }
-        item("bar") {
-            SettingChoice("Now Playing scroll bar", null, listOf(false to "Standard", true to "Wavy"), look.wavyBar, "look:bar") { wavy ->
-                store.updateAppearance { it.copy(wavyBar = wavy) }
-            }
-        }
-        item("color-title") { SectionTitle("Primary color") }
+        item("title") { PageTitle("Appearance", "The accent color is for what is playing or switched on, and for the main Play button.") }
         item("presets") {
             // Coming back to the row lands on the color last focused, not on whichever is nearest.
             Row(Modifier.focusRestorer().focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 presets.forEach { (_, rgb) ->
-                    Swatch(primaryColorName(rgb, look.light), rgb, selected = rgb == current) {
+                    Swatch(accentName(rgb), rgb, selected = rgb == current, primary = rgb == current) {
                         store.updateAppearance { it.copy(accent = rgb.takeIf { rgb != AURRAL_GREEN }) }
                     }
                 }
@@ -180,7 +138,8 @@ internal fun AppearancePage() {
                 code,
                 { code = it; problem = false },
                 "Color code, like #1E90FF",
-                Modifier.fillMaxWidth(),
+                Modifier.widthIn(max = SettingsWidth).fillMaxWidth(),
+                keyboardOnFocus = false,
                 onSubmit = {
                     val rgb = parseColorCode(code)
                     if (rgb == null) problem = true else useCustom(rgb)
@@ -191,45 +150,23 @@ internal fun AppearancePage() {
         item("note") {
             SettingsNote(
                 "Left and Right move a slider; hold to go faster. Or type a color code. " +
-                    (if (look.light) "Colors too pale for light mode show darker, so " else "Very dark colors show a little lighter, so ") +
-                    "you can always see what's highlighted.",
+                    "Very dark colors show a little lighter, so you can always see them.",
             )
         }
     }
 }
 
-/** A ready-made color to choose. Its ring is the text's color, as one in the color itself wouldn't show. */
+/** A ready-made color to choose. */
 @Composable
-private fun Swatch(name: String, rgb: Int, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val accent = accentOf(rgb, AurralColors.light)
-    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.size(54.dp).onFocusChanged { focused = it.isFocused }.rememberFocus("look:swatch:$rgb"),
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        ) {
-            Box(
-                Modifier
-                    .size(54.dp)
-                    .then(if (focused) Modifier.border(BorderStroke(3.dp, AurralColors.Text), CircleShape) else Modifier)
-                    .padding(6.dp)
-                    .background(opaque(accent.main), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) Icon(Icons.Check, "In use", tint = opaque(accent.on), modifier = Modifier.size(22.dp))
+private fun Swatch(name: String, rgb: Int, selected: Boolean, primary: Boolean = false, onClick: () -> Unit) {
+    val accent = accentOf(rgb)
+    Pressable(onClick, Modifier.width(58.dp), focusKey = "look:swatch:$rgb", primary = primary) { focused ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(4.dp).size(38.dp).focusRing(focused, Round).background(opaque(accent.main), CircleShape), contentAlignment = Alignment.Center) {
+                if (selected) Icon(Icons.Check, "In use", tint = opaque(accent.on), modifier = Modifier.size(17.dp))
             }
+            Text(name, style = MaterialTheme.typography.labelMedium, color = if (focused || selected) AurralColors.Text else AurralColors.Subtle, maxLines = 1)
         }
-        Text(
-            name,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (focused || selected) AurralColors.Text else AurralColors.Subtle,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 
@@ -237,9 +174,10 @@ private fun Swatch(name: String, rgb: Int, selected: Boolean, onClick: () -> Uni
 @Composable
 private fun ColorSlider(title: String, value: String, at: Float, focusKey: String, colors: List<Color>, onMove: (Int) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(4.dp)
     Row(
         Modifier
+            .widthIn(max = SettingsWidth)
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .rememberFocus(focusKey)
@@ -253,8 +191,9 @@ private fun ColorSlider(title: String, value: String, at: Float, focusKey: Strin
                 true
             }
             .focusable()
-            .then(if (focused) Modifier.border(BorderStroke(2.dp, AurralColors.Brand), shape) else Modifier)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .focusRing(focused, 4.dp)
+            .background(if (focused) AurralColors.SurfaceHigh else AurralColors.Surface, shape)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(120.dp))

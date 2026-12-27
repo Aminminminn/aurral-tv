@@ -146,10 +146,10 @@ fun ConnectScreen() {
         }
     }
 
-    Row(Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 80.dp, vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(140.dp))
-            Text("Aurral TV", style = MaterialTheme.typography.displaySmall)
+            Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(110.dp))
+            Text("Aurral", style = MaterialTheme.typography.displaySmall)
             Spacer(Modifier.height(12.dp))
             Text(
                 "Your music, from your own server, on the big screen.",
@@ -158,9 +158,9 @@ fun ConnectScreen() {
             )
             Spacer(Modifier.height(28.dp))
             Text(
-                "Tip: type with your phone. In the Google TV app, open the remote and tap the keyboard.",
+                "Tip: the Fire TV and Google TV apps on your phone have a keyboard that types here.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = AurralColors.Tertiary,
+                color = AurralColors.Subtle,
             )
         }
         Spacer(Modifier.width(64.dp))
@@ -173,7 +173,7 @@ fun ConnectScreen() {
             }
         }
         // The padding gives a focused button at the edge room to grow.
-        Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             when (step) {
                 Step.Address -> {
                     Text(if (addingServer) "Add another server" else "Connect to your server", style = MaterialTheme.typography.headlineSmall)

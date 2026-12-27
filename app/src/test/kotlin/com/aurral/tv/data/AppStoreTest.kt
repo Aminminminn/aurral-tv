@@ -23,7 +23,7 @@ class AppStoreTest {
         val store = AppStore(prefs)
         store.saveSession(ana)
         store.updateSettings { it.copy(crossfadeSeconds = 8, idleDrift = IdleDrift.LARGE) }
-        store.updateAppearance { it.copy(light = true) }
+        store.updateAppearance { it.copy(hidePhoto = true) }
         store.saveLibraryFilter("songs", LibraryFilter(favorites = true))
 
         for (other in listOf(ben, anaElsewhere)) {
@@ -37,7 +37,7 @@ class AppStoreTest {
         store.saveSession(ana)
         assertEquals(8, store.settings.value.crossfadeSeconds)
         assertEquals(IdleDrift.LARGE, store.settings.value.idleDrift)
-        assertTrue(store.appearance.value.light)
+        assertTrue(store.appearance.value.hidePhoto)
         assertTrue(store.libraryFilter("songs").favorites)
     }
 
@@ -95,7 +95,7 @@ class AppStoreTest {
         for (user in listOf(ana, ben)) {
             store.saveSession(user)
             assertEquals(5, store.settings.value.crossfadeSeconds)
-            assertTrue(store.appearance.value.light)
+            assertTrue(store.appearance.value.hidePhoto)
             assertEquals("missing", store.libraryFilter("albums").status)
         }
         store.updateSettings { it.copy(crossfadeSeconds = 0) }
@@ -129,7 +129,7 @@ class AppStoreTest {
 
     private fun shared() {
         prefs.values["settings"] = AurralJson.encodeToString(PlaybackSettings(crossfadeSeconds = 5))
-        prefs.values["appearance"] = AurralJson.encodeToString(Appearance(light = true))
+        prefs.values["appearance"] = AurralJson.encodeToString(Appearance(hidePhoto = true))
         prefs.values["libraryFilters"] = AurralJson.encodeToString(mapOf("albums" to LibraryFilter(status = "missing")))
     }
 }

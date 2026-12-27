@@ -9,7 +9,7 @@ import com.aurral.tv.ui.LocalPlayer
 import com.aurral.tv.ui.LocalSession
 import com.aurral.tv.ui.components.MenuItem
 
-/** Opens the choice of users on this TV, on any server, for the side menu and Settings. */
+/** Opens the choice of users on this TV, on any server, for the top bar and Settings. */
 @Composable
 fun switchUserMenu(): () -> Unit {
     val app = LocalApp.current

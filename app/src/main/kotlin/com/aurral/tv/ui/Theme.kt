@@ -1,51 +1,46 @@
 package com.aurral.tv.ui
 
-import com.aurral.tv.core.accentOf
-import com.aurral.tv.core.AURRAL_GREEN
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
-import androidx.tv.material3.lightColorScheme
-import com.aurral.tv.core.DARK_SURFACE_HIGH
-import com.aurral.tv.core.LIGHT_SURFACE_HIGH
-import com.aurral.tv.data.AppBackground
-import com.aurral.tv.data.Appearance
 import com.aurral.tv.AurralTvApp
+import com.aurral.tv.R
+import com.aurral.tv.core.AURRAL_GREEN
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.Session
+import com.aurral.tv.core.accentOf
+import com.aurral.tv.data.Appearance
 import com.aurral.tv.playback.PlayerController
 import com.aurral.tv.ui.nav.Navigator
 
 /** A 0xRRGGBB color, with nothing showing through it. */
 internal fun opaque(rgb: Int) = Color(0xFF000000.toInt() or rgb)
 
-/** The app's colors: Aurral's near-black or a light counterpart, and the primary color, both picked in Settings. */
+/** The app's colors: greys, white for what has focus, and the accent for what is playing or on. */
 object AurralColors {
-    // State, so whatever is drawn in these follows a new choice at once.
-    var light by mutableStateOf(false)
-        private set
+    // State, so whatever is drawn in it follows a new choice at once.
     private var accent by mutableStateOf(accentOf(AURRAL_GREEN))
-    /** Pure black or white behind everything. */
-    private var pure by mutableStateOf(false)
 
     fun use(look: Appearance) {
-        light = look.light
-        pure = look.background == AppBackground.PURE
-        accent = accentOf(look.accent ?: AURRAL_GREEN, look.light)
+        accent = accentOf(look.accent ?: AURRAL_GREEN)
     }
-
-    private fun pick(dark: Int, light: Int) = opaque(if (this.light) light else dark)
 
     /** The primary color as 0xRRGGBB. */
     val accentRgb get() = accent.main
@@ -53,86 +48,86 @@ object AurralColors {
     val BrandStrong get() = opaque(accent.strong)
     /** Text and icons on top of [Brand]. */
     val OnBrand get() = opaque(accent.on)
+    val Background = Color(0xFF181818)
+    /** Tiles and cards without a picture. */
+    val Surface = Color(0xFF222222)
+    /** Chips, buttons and the row in focus. */
+    val SurfaceHigh = Color(0xFF303030)
+    /** Behind text being typed. */
+    val Field = Color(0xFF282828)
+    val Toast = Color(0xFF1B1B1F)
+    val Clear = Color.Transparent
+    val Text = Color.White
+    val Subtle = Color(0xFFB3B3B3)
+    val Tertiary = Color(0xFF7A7A7A)
     /** Something finished well. Green whatever the primary color, which may be red. */
-    val Success get() = pick(0x84CC16, 0x4D7C0F)
-    val Background get() = if (pure) pick(0x000000, 0xFFFFFF) else pick(0x0A0A0A, 0xF8F8F8)
-    val Surface get() = pick(0x161616, 0xEEEEEE)
-    val SurfaceHigh get() = pick(DARK_SURFACE_HIGH, LIGHT_SURFACE_HIGH)
-    /** Behind rows and cards, selected or not: nothing, so the page's background shows through. An outline marks the selected one. */
-    val Clear get() = androidx.compose.ui.graphics.Color.Transparent
-    val Text get() = pick(0xFFFFFF, 0x111111)
-    val Subtle get() = pick(0xB3B3B3, 0x4A4A4A)
-    val Tertiary get() = pick(0x7A7A7A, 0x6B6B6B)
-    val Error get() = pick(0xF87171, 0xB91C1C)
-    val Warning get() = pick(0xF59E0B, 0xB45309)
+    val Success = Color(0xFF84CC16)
+    val Error = Color(0xFFF87171)
+    val Warning = Color(0xFFF59E0B)
 }
 
-private fun darkColors() = darkColorScheme(
-    primary = AurralColors.Brand,
-    onPrimary = AurralColors.OnBrand,
-    primaryContainer = AurralColors.Brand,
-    onPrimaryContainer = AurralColors.OnBrand,
-    secondary = AurralColors.BrandStrong,
-    onSecondary = Color.Black,
-    background = AurralColors.Background,
-    onBackground = AurralColors.Text,
-    surface = AurralColors.Surface,
-    onSurface = AurralColors.Text,
-    surfaceVariant = AurralColors.SurfaceHigh,
-    onSurfaceVariant = AurralColors.Subtle,
-    inverseSurface = Color.White,
-    inverseOnSurface = Color.Black,
-    border = AurralColors.Brand,
-    error = AurralColors.Error,
+/** Figtree, by Erik Kennedy, under the SIL Open Font License: see THIRD_PARTY_NOTICES.md. */
+val Figtree = FontFamily(
+    Font(R.font.figtree_regular, FontWeight.Normal),
+    Font(R.font.figtree_medium, FontWeight.Medium),
+    Font(R.font.figtree_semibold, FontWeight.SemiBold),
+    Font(R.font.figtree_bold, FontWeight.Bold),
+    Font(R.font.figtree_extrabold, FontWeight.ExtraBold),
 )
 
-private fun lightColors() = lightColorScheme(
-    primary = AurralColors.Brand,
-    onPrimary = AurralColors.OnBrand,
-    primaryContainer = AurralColors.Brand,
-    onPrimaryContainer = AurralColors.OnBrand,
-    secondary = AurralColors.BrandStrong,
-    onSecondary = Color.White,
-    background = AurralColors.Background,
-    onBackground = AurralColors.Text,
-    surface = AurralColors.Surface,
-    onSurface = AurralColors.Text,
-    surfaceVariant = AurralColors.SurfaceHigh,
-    onSurfaceVariant = AurralColors.Subtle,
-    inverseSurface = AurralColors.Text,
-    inverseOnSurface = AurralColors.Background,
-    border = AurralColors.Brand,
-    error = AurralColors.Error,
-    // The pill behind the tab showing.
-    secondaryContainer = AurralColors.SurfaceHigh,
-    onSecondaryContainer = AurralColors.Text,
-)
+private fun style(size: Double, line: Double, weight: FontWeight = FontWeight.Normal, spacing: TextUnit = TextUnit.Unspecified) =
+    TextStyle(fontFamily = Figtree, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing)
 
+// The TV's canvas is 960 x 540, so these are half what they measure on a 1080p screen.
 private val typography = Typography(
-    displaySmall = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, lineHeight = 46.sp),
-    headlineMedium = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp),
-    headlineSmall = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp),
-    titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
+    /** The hero's title, and the song's on Now Playing. */
+    displaySmall = style(32.0, 37.0, FontWeight.ExtraBold, (-0.02).em),
+    /** An album's or playlist's title, a panel's heading. */
+    headlineMedium = style(25.0, 30.0, FontWeight.ExtraBold, (-0.02).em),
+    headlineSmall = style(20.0, 25.0, FontWeight.Bold, (-0.01).em),
+    /** A shelf's heading, a song's title in a list. */
+    titleLarge = style(16.0, 20.0, FontWeight.Bold, (-0.01).em),
+    titleMedium = style(14.0, 18.0, FontWeight.SemiBold),
+    /** Under a card. */
+    titleSmall = style(12.0, 16.0, FontWeight.Medium),
+    bodyLarge = style(13.0, 18.0),
+    bodyMedium = style(12.0, 16.5),
+    /** The second line under a card. */
+    bodySmall = style(9.0, 13.0),
+    labelLarge = style(12.0, 16.0, FontWeight.SemiBold),
+    labelMedium = style(10.0, 13.0, FontWeight.Medium),
 )
+
+/** The running text beside a hero, set a little wider to read from the sofa. */
+val HeroBody = style(12.5, 16.5, spacing = 0.04.em)
 
 @Composable
 fun AurralTheme(look: Appearance, content: @Composable () -> Unit) {
     SideEffect { AurralColors.use(look) }
-    val colors = remember(AurralColors.Brand, AurralColors.light, AurralColors.Background) { if (AurralColors.light) lightColors() else darkColors() }
+    val colors = remember(AurralColors.Brand) {
+        darkColorScheme(
+            primary = AurralColors.Brand,
+            onPrimary = AurralColors.OnBrand,
+            primaryContainer = AurralColors.Brand,
+            onPrimaryContainer = AurralColors.OnBrand,
+            secondary = AurralColors.BrandStrong,
+            onSecondary = Color.Black,
+            background = AurralColors.Background,
+            onBackground = AurralColors.Text,
+            surface = AurralColors.Surface,
+            onSurface = AurralColors.Text,
+            surfaceVariant = AurralColors.SurfaceHigh,
+            onSurfaceVariant = AurralColors.Subtle,
+            inverseSurface = Color.White,
+            inverseOnSurface = Color.Black,
+            border = Color.White,
+            error = AurralColors.Error,
+        )
+    }
     MaterialTheme(colorScheme = colors, typography = typography) {
         // TV Material's default content colour is black, which leaves any Text
         // without its own colour invisible on the dark background.
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.tv.material3.LocalContentColor provides AurralColors.Text,
-            content = content,
-        )
+        CompositionLocalProvider(LocalContentColor provides AurralColors.Text, content = content)
     }
 }
 

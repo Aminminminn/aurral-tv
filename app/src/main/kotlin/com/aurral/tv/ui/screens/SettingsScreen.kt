@@ -1,9 +1,13 @@
 package com.aurral.tv.ui.screens
 
-import androidx.compose.ui.text.style.TextAlign
-import com.aurral.tv.ui.components.TitleTop
+import com.aurral.tv.ui.components.focusRing
+import com.aurral.tv.ui.components.fadeTop
+import com.aurral.tv.ui.components.Pressable
+import com.aurral.tv.ui.components.CentredScrolling
+import com.aurral.tv.ui.components.BarBottom
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
 import com.aurral.tv.ui.components.ScreenTitle
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,17 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
 import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
 import com.aurral.tv.BuildConfig
 import com.aurral.tv.core.normalizeDiscoverLayout
-import com.aurral.tv.data.Updater
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
@@ -48,7 +48,6 @@ import com.aurral.tv.ui.LocalSession
 import com.aurral.tv.ui.components.MenuItem
 import com.aurral.tv.ui.components.ScreenPadding
 import com.aurral.tv.ui.components.SectionTitle
-import com.aurral.tv.ui.components.rememberFocus
 import com.aurral.tv.ui.nav.Route
 import kotlinx.coroutines.launch
 
@@ -111,8 +110,8 @@ fun SettingsScreen() {
             val look by app.store.appearance.collectAsState()
             SettingRow(
                 "Appearance",
-                value = "${if (look.light) "Light" else "Dark"} · ${primaryColorName(look.accent, look.light)}",
-                body = "Dark or light mode, the primary color and backgrounds",
+                value = accentName(look.accent),
+                body = "The accent color, for what is playing or switched on",
                 icon = Icons.Palette,
                 onClick = { nav.push(Route.SettingsPage(PAGE_APPEARANCE)) },
                 focusKey = "settings:appearance",
@@ -142,6 +141,16 @@ fun SettingsScreen() {
                 opensPage = true,
             )
         }
+        item("downloads") {
+            SettingRow(
+                "Downloads",
+                body = "What Aurral is fetching for your Library, and what it fetched lately",
+                icon = Icons.Download,
+                onClick = { nav.push(Route.Activity) },
+                focusKey = "settings:downloads",
+                opensPage = true,
+            )
+        }
         item("server") {
             SettingRow(
                 "Server",
@@ -157,14 +166,13 @@ fun SettingsScreen() {
         item("about-title") { SectionTitle("About") }
         item("version") {
             SettingRow(
-                "Aurral TV ${BuildConfig.VERSION_NAME}",
+                "Aurral for TV ${BuildConfig.VERSION_NAME}",
                 value = session.serverVersion?.let { "Server: Aurral $it" },
-                body = "An unofficial client for Aurral. Hold OK on any song, album or artist for more options.",
+                body = "An unofficial client for Aurral, built on Aurral TV by hjman65. Hold OK on any song, album or artist for more options.",
                 onClick = null,
                 focusKey = "settings:version",
             )
         }
-        item("updates") { UpdateRow() }
         item("licences") {
             SettingRow(
                 "Licences",
@@ -208,59 +216,6 @@ fun SettingsScreen() {
     }
 }
 
-/** Checks GitHub for a newer Aurral TV, then downloads and installs it on request. */
-@Composable
-private fun UpdateRow() {
-    val updater = LocalApp.current.updater
-    val state by updater.state.collectAsState()
-    val title: String
-    var value: String? = null
-    val body: String
-    val onClick: (() -> Unit)?
-    when (val s = state) {
-        Updater.State.Idle -> {
-            title = "Check for updates"
-            body = "Looks for a newer version of Aurral TV on GitHub."
-            onClick = updater::check
-        }
-        Updater.State.Checking -> {
-            title = "Checking for updates…"
-            body = "Asking GitHub for the latest version."
-            onClick = null
-        }
-        is Updater.State.UpToDate -> {
-            title = "Aurral TV is up to date"
-            value = s.version
-            body = "You have the latest version. Press to check again."
-            onClick = updater::check
-        }
-        is Updater.State.Available -> {
-            title = "Update to ${s.version}"
-            value = "Install"
-            body = "Downloads the new version from GitHub and opens Android's installer. You stay signed in."
-            onClick = { updater.download(s) }
-        }
-        is Updater.State.Downloading -> {
-            title = "Downloading ${s.version}…"
-            value = "${s.percent}%"
-            body = "The installer opens when the download finishes. Press to cancel."
-            onClick = updater::cancel
-        }
-        is Updater.State.Ready -> {
-            title = "Install ${s.version}"
-            value = "Install"
-            body = "If Android asked to allow installing apps, allow it, then press here again."
-            onClick = { updater.install(s) }
-        }
-        is Updater.State.Failed -> {
-            title = "Couldn't update"
-            body = s.message
-            onClick = updater::check
-        }
-    }
-    SettingRow(title, "settings:updates", onClick = onClick ?: {}, value = value, body = body, icon = Icons.Download)
-}
-
 internal const val PAGE_ACCOUNT = "account"
 internal const val PAGE_LISTENING = "listening"
 internal const val PAGE_PLAYBACK = "playback"
@@ -283,29 +238,36 @@ internal val HOME_SECTIONS = linkedMapOf(
 
 @Composable
 internal fun SettingsList(content: LazyListScope.() -> Unit) {
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = TitleTop, bottom = 64.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        content = content,
-    )
+    val state = rememberLazyListState()
+    CentredScrolling {
+        LazyColumn(
+            Modifier.padding(top = BarBottom).fillMaxSize().fadeTop(20.dp) { state.canScrollBackward },
+            state = state,
+            contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 18.dp, bottom = 60.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
+    }
 }
 
 @Composable
 internal fun PageTitle(text: String, subtitle: String? = null) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.widthIn(max = SettingsWidth).padding(bottom = 10.dp)) {
         ScreenTitle(text)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, textAlign = TextAlign.Center)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, modifier = Modifier.padding(top = 4.dp))
     }
 }
+
+/** Lines longer than this are hard to follow across a TV. */
+internal val SettingsWidth = 640.dp
 
 @Composable
 internal fun SettingsNote(text: String, warning: Boolean = false) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (warning) AurralColors.Warning else AurralColors.Tertiary,
-        modifier = Modifier.widthIn(max = 900.dp).padding(start = 4.dp, top = 2.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (warning) AurralColors.Warning else AurralColors.Subtle,
+        modifier = Modifier.widthIn(max = SettingsWidth).padding(top = 2.dp, bottom = 6.dp),
     )
 }
 
@@ -324,42 +286,34 @@ internal fun SettingRow(
     opensPage: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Surface(
-        onClick = onClick ?: {},
-        enabled = enabled,
-        modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth().rememberFocus(focusKey, primary),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AurralColors.Clear,
-            contentColor = if (destructive) AurralColors.Error else AurralColors.Text,
-            focusedContainerColor = AurralColors.Clear,
-            focusedContentColor = if (destructive) AurralColors.Error else AurralColors.Text,
-            disabledContainerColor = AurralColors.Clear,
-            disabledContentColor = AurralColors.Tertiary,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, AurralColors.Brand), shape = shape)),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val color = if (!enabled) AurralColors.Tertiary else if (destructive) AurralColors.Error else AurralColors.Text
+    Pressable(onClick ?: {}, Modifier.widthIn(max = SettingsWidth).fillMaxWidth(), enabled = enabled, focusKey = focusKey, primary = primary) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusRing(focused, 4.dp)
+                .background(if (focused) AurralColors.SurfaceHigh else AurralColors.Surface, RoundedCornerShape(4.dp))
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (icon != null) {
-                Icon(icon, null, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(18.dp))
+                Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(14.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!body.isNullOrBlank()) Text(body, style = MaterialTheme.typography.bodySmall, color = AurralColors.Subtle)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!body.isNullOrBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle)
             }
             if (!value.isNullOrBlank()) {
-                Spacer(Modifier.width(16.dp))
-                Text(value, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 360.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
             }
             if (trailing != null) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(14.dp))
                 trailing()
             }
             if (opensPage) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Text("›", style = MaterialTheme.typography.titleLarge, color = AurralColors.Subtle)
             }
         }

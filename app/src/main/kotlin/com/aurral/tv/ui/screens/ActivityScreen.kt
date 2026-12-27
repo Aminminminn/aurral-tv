@@ -1,64 +1,27 @@
 package com.aurral.tv.ui.screens
 
-import com.aurral.tv.ui.components.tabColors
-import com.aurral.tv.ui.components.TitleTop
-import com.aurral.tv.ui.components.ScreenTitle
-import com.aurral.tv.ui.components.LocalMenuEntryFocus
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.foundation.layout.height
 import android.text.format.DateUtils
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import com.aurral.tv.core.ActivityItem
 import com.aurral.tv.data.query
-import com.aurral.tv.ui.AurralColors
-import com.aurral.tv.ui.Icons
-import com.aurral.tv.ui.LocalApi
-import com.aurral.tv.ui.LocalMenu
-import com.aurral.tv.ui.LocalSession
-import com.aurral.tv.ui.rememberActions
-import com.aurral.tv.ui.components.ActionButton
-import com.aurral.tv.ui.components.MenuItem
-import com.aurral.tv.ui.LocalNavigator
-import com.aurral.tv.ui.components.EmptyView
-import com.aurral.tv.ui.components.ErrorView
-import com.aurral.tv.ui.components.Loading
-import com.aurral.tv.ui.components.ScreenPadding
-import com.aurral.tv.ui.components.rememberFocus
+import com.aurral.tv.ui.*
+import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.delay
 
 private val views = listOf("queue" to "In progress", "history" to "History")
 
@@ -138,96 +101,60 @@ fun ActivityScreen() {
         }
     }
 
-    val menuEntry = LocalMenuEntryFocus.current
-    val toMenu = Modifier.focusProperties { if (menuEntry != null) left = menuEntry }
-    Column(Modifier.fillMaxSize().padding(top = TitleTop)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            ScreenTitle("Activity")
-            // Up from the list returns to the tab showing, not to whichever sits nearest.
-            TabRow(selectedTabIndex = tab, modifier = Modifier.focusRestorer()) {
-                views.forEachIndexed { index, (_, label) ->
-                    Tab(
-                        selected = tab == index,
-                        onFocus = { tab = index },
-                        colors = tabColors(),
-                        modifier = (if (index == 0) toMenu else Modifier).rememberFocus("activity:tab:$index", primary = index == tab),
-                    ) {
-                        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
-                }
-            }
-            // As tall without its buttons as with them, so the list doesn't move when they come and go.
-            Row(
-                Modifier.padding(horizontal = ScreenPadding).padding(top = 6.dp).height(28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+    val data = page.data
+    SettingsList {
+        item("title") { ScreenTitle("Downloads") }
+        item("chips") {
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                views.forEachIndexed { index, (_, label) -> Chip(label, tab == index, { tab = index }, focusKey = "activity:tab:$index", primary = index == tab) }
                 // Failed ones only: a cancelled download was cancelled on purpose.
-                val failed = page.data?.items?.filter { it.canRetry && it.status == "failed" }?.takeIf { canRetry && it.size > 1 }
-                if (failed != null) {
-                    ActionButton(
-                        "Retry ${failed.size} failed", Icons.Refresh, onClick = { retryAll(failed) }, small = true,
-                        modifier = toMenu, focusKey = "activity:retryAll",
-                    )
+                val failed = data?.items?.filter { it.canRetry && it.status == "failed" }?.takeIf { canRetry && it.size > 1 }
+                if (failed != null) ActionButton("Retry ${failed.size} failed", Icons.Refresh, { retryAll(failed) }, height = 32.dp, focusKey = "activity:retryAll")
+                if (data != null && tab == 0 && data.cancelable > 0) {
+                    ActionButton("Cancel all", Icons.Close, { cancelAll(data.cancelable) }, height = 32.dp, focusKey = "activity:cancelAll")
                 }
-                page.data?.takeIf { tab == 0 && it.cancelable > 0 }?.let {
-                    ActionButton(
-                        "Cancel all", Icons.Close, onClick = { cancelAll(it.cancelable) }, small = true,
-                        modifier = if (failed == null) toMenu else Modifier, focusKey = "activity:cancelAll",
-                    )
-                }
-                page.data?.let {
+                if (data != null) {
                     Text(
-                        if (it.paused) "Downloads paused" else "${it.total} ${if (tab == 0) "in progress" else "recent"}",
+                        if (data.paused) "Downloads paused" else "${data.total} ${if (tab == 0) "in progress" else "recent"}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (it.paused) AurralColors.Warning else AurralColors.Subtle,
+                        color = if (data.paused) AurralColors.Warning else AurralColors.Subtle,
                     )
                 }
             }
         }
-        val data = page.data
         when {
-            data == null && page.error != null -> ErrorView(page.error!!, page::refresh)
-            data == null -> Loading()
-            data.items.isEmpty() -> EmptyView(
-                if (tab == 0) "Nothing downloading" else "No activity yet",
-                if (tab == 0) "Albums and songs you add to your Library show here while Aurral fetches them." else null,
-            )
-            else -> LazyColumn(
-                contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 10.dp, bottom = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(data.items, key = { it.id }) { item -> ActivityRow(item) { openMenu(item) } }
+            data == null && page.error != null -> item("error") { ErrorView(page.error!!, page::refresh) }
+            data == null -> item("loading") { Loading(holdFocus = false) }
+            data.items.isEmpty() -> item("empty") {
+                EmptyView(
+                    if (tab == 0) "Nothing downloading" else "No activity yet",
+                    if (tab == 0) "Albums and songs you add to your Library show here while Aurral fetches them." else null,
+                )
             }
+            else -> items(data.items, key = { it.id }) { item -> ActivityRow(item) { openMenu(item) } }
         }
     }
 }
 
 @Composable
 private fun ActivityRow(item: ActivityItem, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().rememberFocus("activity:${item.id}"),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AurralColors.Clear,
-            contentColor = AurralColors.Text,
-            focusedContainerColor = AurralColors.Clear,
-            focusedContentColor = AurralColors.Text,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, AurralColors.Brand), shape = shape)),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Pressable(onClick, Modifier.fillMaxWidth(), focusKey = "activity:${item.id}") { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusRing(focused, 4.dp)
+                .background(if (focused) AurralColors.SurfaceHigh else AurralColors.Surface, RoundedCornerShape(4.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val line = item.subtitle ?: listOfNotNull(item.artistName, item.albumName).joinToString(" · ")
+                Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val line = item.subtitle ?: facts(item.artistName, item.albumName)
                 if (line.isNotBlank()) {
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = AurralColors.Subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(20.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     item.progressLabel ?: item.statusLabel ?: item.status.replaceFirstChar { it.uppercase() },
@@ -241,10 +168,8 @@ private fun ActivityRow(item: ActivityItem, onClick: () -> Unit) {
                 // Where it came from, then when. A failed one came from nowhere: the source the server
                 // names is only the last it tried, and the line above already says what each one did.
                 val failed = item.status == "failed" || item.status == "error"
-                listOfNotNull(item.sourceLabel?.takeUnless { failed }?.let { "via $it" }, relativeTime(item.requestedAt))
-                    .joinToString(" · ")
-                    .takeIf { it.isNotEmpty() }
-                    ?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AurralColors.Tertiary, maxLines = 1) }
+                val line = facts(item.sourceLabel?.takeUnless { failed }?.let { "via $it" }, relativeTime(item.requestedAt))
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, maxLines = 1)
             }
         }
     }

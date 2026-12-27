@@ -1,65 +1,45 @@
 package com.aurral.tv.ui.screens
 
-import com.aurral.tv.ui.components.TitleTop
-import com.aurral.tv.ui.components.startAtPrimary
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.aurral.tv.core.LibrarySource
 import com.aurral.tv.core.ApiException
-import com.aurral.tv.core.DiscoverArtist
+import com.aurral.tv.core.AurralApi
+import com.aurral.tv.core.BrowsePlaylistSummary
 import com.aurral.tv.core.LibAlbum
-import com.aurral.tv.core.normalizeDiscoverLayout
+import com.aurral.tv.core.LibrarySource
+import com.aurral.tv.core.Track
 import com.aurral.tv.core.artistImagePath
 import com.aurral.tv.core.deviceLabel
+import com.aurral.tv.core.normalizeDiscoverLayout
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.friendly
 import com.aurral.tv.data.query
-import com.aurral.tv.ui.AurralColors
-import com.aurral.tv.ui.Icons
-import com.aurral.tv.ui.LocalApp
-import com.aurral.tv.ui.LocalNavigator
-import com.aurral.tv.ui.LocalPlayer
-import com.aurral.tv.ui.LocalSession
-import com.aurral.tv.ui.components.ActionButton
-import com.aurral.tv.ui.components.ActionCard
-import com.aurral.tv.ui.components.LocalFocusMemory
-import com.aurral.tv.ui.components.MediaCard
-import com.aurral.tv.ui.components.ScreenPadding
-import com.aurral.tv.ui.components.Shelf
-import com.aurral.tv.ui.components.SectionAtTopScrolling
-import com.aurral.tv.ui.components.wholeSection
-import com.aurral.tv.ui.components.coverAboveSection
+import com.aurral.tv.ui.*
+import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import com.aurral.tv.ui.rememberActions
+import kotlinx.coroutines.delay
+
+/** Where the list under the hero starts, and how far below that a shelf in focus stops: its heading is always at the same height. */
+internal val HeroListTop = 290.dp
+internal val ShelfPin = 20.dp
+
+private const val YOUR_RADIO = "Your Radio"
 
 /**
- * Rows of what to play next: pick up where another device left off, radio,
- * what was played and added lately, Aurral's playlists for the listener, and
- * its recommendations. Rows with nothing in them stay hidden.
+ * A picture and a few words about the item in focus over what to play next:
+ * eight shortcuts, then rows of what was played and added lately, Aurral's
+ * playlists for the listener, and its recommendations. Rows with nothing in
+ * them stay hidden.
  */
 @Composable
 fun HomeScreen() {
@@ -70,12 +50,6 @@ fun HomeScreen() {
     val actions = rememberActions()
 
     val savedQueue = query("play-queue", staleMs = 15_000) { it.playQueue() }
-    // The first card of Start listening takes focus, but which card is first
-    // (resume, now playing or Your Radio) is known only once the saved queue
-    // and the player have loaded; until then nothing claims focus, so it
-    // doesn't land on Your Radio and stay there when a card arrives in front.
-    val waitedLong by produceState(false) { delay(2_500); value = true }
-    val startKnown = waitedLong || (!savedQueue.loading && player.connected)
     val played = query("albums/played") { api -> api.library("albums", pageSize = 24, sort = "played", direction = "asc").albums }
     val plays by app.playsTaken.collectAsState()
     val playsShown = remember { intArrayOf(plays) }
@@ -111,178 +85,149 @@ fun HomeScreen() {
         return
     }
 
-    // Calendar rather than java.time, which Android 7 lacks.
-    val greeting = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
-        in 5..11 -> "Good morning"
-        in 12..17 -> "Good afternoon"
-        else -> "Good evening"
+    // The hero at rest: the song playing, the queue left on another device or here, or else a mix.
+    val stage = rememberHeroStage()
+    val queue = savedQueue.data?.takeIf { it.tracks.isNotEmpty() }
+    val current = player.current
+    val song = current ?: queue?.let { (it.tracks.getOrNull(it.currentIndex) ?: it.tracks.first()).toTrack() }
+    val radio = HeroInfo(YOUR_RADIO, "Mix", "Endless music like what you've played lately.", played.data?.firstOrNull()?.coverUrl)
+    val start = when {
+        current != null -> HeroInfo(current.title, facts(current.artist, current.album), artwork = current.artworkUrl, eyebrow = if (player.isPlaying) "Now playing" else "Paused")
+        song != null -> HeroInfo(
+            song.title, facts(song.artist, song.album),
+            queue?.changedBy?.takeIf { it.isNotBlank() }?.let { "From ${deviceLabel(it)}." }, song.artworkUrl, "Pick up where you left off",
+        )
+        savedQueue.loading || !player.connected -> null
+        else -> radio
+    }
+    var atStart by remember { mutableStateOf(false) }
+    LaunchedEffect(start, atStart) {
+        if (start == null) return@LaunchedEffect
+        // A page come back to shows the card it was left at, which gets focus a moment later.
+        if (!atStart) delay(400)
+        if (atStart || stage.shown == null) stage.show(start)
     }
 
-    val listState = rememberLazyListState()
-    SectionAtTopScrolling { LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().startAtPrimary().coverAboveSection(listState),
-        // Tight enough that the first row of albums shows its titles and artists without scrolling.
-        contentPadding = PaddingValues(top = TitleTop, bottom = 240.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val greetingRow: @Composable () -> Unit = {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-            ) {
-                Text(
-                    session.user?.username?.let { "$greeting, $it" } ?: greeting,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                )
-                Text(
-                    session.serverUrl.removePrefix("http://").removePrefix("https://"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AurralColors.Subtle,
-                    maxLines = 1,
-                    modifier = Modifier.alignByBaseline(),
-                )
+    val yours: (LazyListScope) -> Unit = { list ->
+        val mine = playlists.data
+        if (mine != null && (mine.flows.isNotEmpty() || mine.staticPlaylists.isNotEmpty())) {
+            list.item("yours", "shelf") {
+                Shelf("Your playlists") {
+                    items(mine.flows, key = { "f:${it.id}" }) { FlowCard(it, "yours:f:${it.id}") }
+                    items(mine.staticPlaylists, key = { "p:${it.id}" }) { PlaylistCard(it, "yours:p:${it.id}") }
+                }
             }
         }
+    }
 
-        val problemRow: (@Composable () -> Unit)? = if (problem == null) null else {
-            {
+    CompositionLocalProvider(LocalHero provides stage) {
+        Box(Modifier.fillMaxSize()) {
+            HeroArt(stage.shown)
+            HeroText(stage.shown, dimmed = LocalBar.current.hasFocus)
+            if (problem != null) {
                 Text(
                     "Can't reach your server, so this may be out of date. Trying again…",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = AurralColors.Warning,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
+                    style = MaterialTheme.typography.titleSmall, color = AurralColors.Warning,
+                    modifier = Modifier.padding(start = ScreenPadding, top = 92.dp),
                 )
             }
-        }
-
-        item("start") { Column(Modifier.wholeSection(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            greetingRow()
-            problemRow?.invoke()
-            Shelf("Start listening") {
-                val queue = savedQueue.data
-                if (queue != null && queue.tracks.isNotEmpty() && !player.hasQueue) {
-                    val track = queue.tracks.getOrNull(queue.currentIndex) ?: queue.tracks.first()
-                    item("resume") {
-                        ActionCard(
-                            title = "Pick up where you left off",
-                            subtitle = "${track.title} · ${track.artist}" + (queue.changedBy.takeIf { it.isNotBlank() }?.let { "\nFrom ${deviceLabel(it)}" } ?: ""),
-                            icon = Icons.Play,
-                            artwork = track.artworkUrl,
-                            onClick = {
-                                // Saved by this TV, shuffle can still draw from all of what it came from.
-                                val source = app.store.queueSource.takeIf { queue.changedBy == app.connectWriterId }
-                                player.play(queue.tracks.map { it.toTrack() }, queue.currentIndex, startPositionMs = queue.positionMs, source = source)
-                                nav.push(Route.NowPlaying)
+            PinnedScrolling(ShelfPin) {
+                LazyColumn(
+                    Modifier.padding(top = HeroListTop).fillMaxSize().startAtPrimary(),
+                    // Enough for the last shelf to come up to where the others stop.
+                    contentPadding = PaddingValues(bottom = 60.dp),
+                ) {
+                    item("hero", "hero") {
+                        Row(
+                            Modifier.fillMaxWidth().height(61.dp).padding(start = 51.dp, top = 5.dp).onFocusChanged { atStart = it.hasFocus }.staysInRow(),
+                            horizontalArrangement = Arrangement.spacedBy(13.dp),
+                        ) {
+                            PlayButton(
+                                player.isPlaying, { if (player.hasQueue) player.toggle() else actions.resume() }, size = 36.dp, white = true,
+                                focusKey = "hero:play", primary = true,
+                            )
+                            if (song?.favoriteId != null) {
+                                SaveButton(song.favoriteId in app.favorites, { actions.toggleFavorite(song.favoriteId, song.title) }, focusKey = "hero:save")
+                            }
+                            if (song != null) {
+                                RoundButton(Icons.More, "More", { actions.trackMenu(song) }, size = 36.dp, iconSize = 18.dp, container = AurralColors.Clear, focusKey = "hero:more")
+                            }
+                        }
+                    }
+                    item("shortcuts", "shortcuts") {
+                        // Focus starts at the first one from above, and comes back to the one it left.
+                        val recent = played.data.orEmpty().take(5)
+                        val tiles = listOf<@Composable () -> Unit>(
+                            {
+                                ShortcutTile(
+                                    FAVORITES, { nav.push(Route.Favorites) }, cover = Cover.Favorites, focusKey = "go:favorites",
+                                    hero = HeroInfo(FAVORITES, "Playlist", "Every song you've saved.", cover = Cover.Favorites),
+                                )
                             },
-                            focusKey = "resume",
-                            primary = true,
-                        )
+                            { ShortcutTile(YOUR_RADIO, { startYourRadio(actions) }, icon = Icons.Radio, focusKey = "go:radio", hero = radio) },
+                            {
+                                ShortcutTile(
+                                    "Shuffle Library", { shuffleLibrary(actions) }, icon = Icons.Shuffle, focusKey = "go:shuffle",
+                                    hero = HeroInfo("Shuffle Library", "Mix", "Everything you have, in any order.", added.data?.firstOrNull()?.coverUrl),
+                                )
+                            },
+                        ) + recent.map { album -> { AlbumShortcut(album) } }
+                        Column(Modifier.fillMaxWidth().wholeSection().staysInRow().padding(start = ScreenPadding, top = 6.5.dp, bottom = 13.5.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            for (row in tiles.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { row.forEach { it() } }
+                        }
                     }
-                }
-                if (player.hasQueue) {
-                    item("now") {
-                        ActionCard(
-                            title = player.current?.title ?: "Now playing",
-                            subtitle = player.current?.artist,
-                            icon = Icons.Play,
-                            artwork = player.current?.artworkUrl,
-                            onClick = { nav.push(Route.NowPlaying) },
-                            focusKey = "now",
-                            primary = true,
-                        )
-                    }
-                }
-                item("radio") {
-                    ActionCard(
-                        title = "Your Radio",
-                        subtitle = "Endless music like what you've played lately",
-                        icon = Icons.Radio,
-                        onClick = { startYourRadio(actions) },
-                        focusKey = "radio",
-                        primary = startKnown && !player.hasQueue && (queue == null || queue.tracks.isEmpty()),
-                    )
-                }
-                item("shuffle") {
-                    ActionCard(
-                        title = "Shuffle your Library",
-                        subtitle = "Everything, in any order",
-                        icon = Icons.Shuffle,
-                        onClick = { shuffleLibrary(actions) },
-                        focusKey = "shuffle",
-                    )
-                }
-            }
-        } }
 
-        albumShelf("played", "Recently played", played.data)
-
-        val yours = playlists.data
-        if (yours != null && (yours.flows.isNotEmpty() || yours.staticPlaylists.isNotEmpty())) {
-            item("yours") {
-                Shelf("Your playlists", Modifier.wholeSection()) {
-                    items(yours.flows, key = { "f:${it.id}" }) { flow ->
-                        MediaCard(
-                            title = flow.name,
-                            subtitle = "Flow",
-                            artwork = "/api/playlists/artwork/${flow.id}" + (flow.artworkRevision?.let { "?v=$it" } ?: ""),
-                            placeholder = Icons.Playlists,
-                            onClick = { nav.push(Route.Playlist(flow.id, flow.name, isFlow = true)) },
-                            focusKey = "yours:f:${flow.id}",
-                        )
+                    albumShelf("played", "Recently played", played.data)
+                    if ("madeForYou" !in sections) yours(this)
+                    val mixes = (madeForYou.data.orEmpty() + forYou.data?.forYou.orEmpty()).distinctBy { "${it.provider}:${it.id}" }
+                        .takeIf { madeForYou.data != null || forYou.data != null }
+                    val mixKeys = mixes.orEmpty().map { "${it.provider}:${it.id}" }.toSet()
+                    sections.forEach { section ->
+                        when (section) {
+                            "recentlyAdded" -> albumShelf("added", "Recently added", added.data)
+                            "madeForYou" -> {
+                                playlistShelf("made", "Made for you", mixes)
+                                yours(this)
+                            }
+                            "playlists" -> playlistShelf("browse", "Playlists to explore", browse.data?.forYou?.filterNot { "${it.provider}:${it.id}" in mixKeys })
+                            "recommended" -> artistShelf("rec", "Recommended for you", discover.data?.recommendations) { artist -> artist.sourceArtist?.let { "Like $it" } }
+                            "globalTop" -> artistShelf("pop", "Popular now", discover.data?.globalTop) { null }
+                        }
                     }
-                    items(yours.staticPlaylists, key = { "p:${it.id}" }) { playlist ->
-                        MediaCard(
-                            title = playlist.name,
-                            subtitle = "${playlist.trackCount} songs",
-                            artwork = "/api/playlists/artwork/${playlist.id}" + (playlist.artworkRevision?.let { "?v=$it" } ?: ""),
-                            placeholder = Icons.Playlists,
-                            onClick = { nav.push(Route.Playlist(playlist.id, playlist.name, isFlow = false)) },
-                            focusKey = "yours:p:${playlist.id}",
-                        )
+
+                    if (played.data?.isEmpty() == true && added.data?.isEmpty() == true) {
+                        item("empty") {
+                            Text(
+                                "Your Library is empty. Add music in Aurral, or search for an artist to request their albums.",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AurralColors.Subtle,
+                                modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 20.dp).widthIn(max = 480.dp),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        val recommended = discover.data?.recommendations.orEmpty().filter { it.id != null }
-        val popular = discover.data?.globalTop.orEmpty().filter { it.id != null }
-        val mixes = (madeForYou.data.orEmpty() + forYou.data?.forYou.orEmpty()).distinctBy { "${it.provider}:${it.id}" }
-            .takeIf { madeForYou.data != null || forYou.data != null }
-        val mixKeys = mixes.orEmpty().map { "${it.provider}:${it.id}" }.toSet()
-        sections.forEach { section ->
-            when (section) {
-                "recentlyAdded" -> albumShelf("added", "Recently added", added.data)
-                "madeForYou" -> playlistShelf("made", "Made for you", mixes)
-                "playlists" -> playlistShelf("browse", "Playlists to explore", browse.data?.forYou?.filterNot { mixKeys.contains("${it.provider}:${it.id}") })
-                "recommended" -> recommendedShelf(recommended)
-                "globalTop" -> popularShelf(popular)
-            }
-        }
-
-        if (played.data?.isEmpty() == true && added.data?.isEmpty() == true) {
-            item("empty") {
-                Text(
-                    "Your Library is empty. Add music in Aurral, or search for an artist to request their albums.",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AurralColors.Subtle,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
-                )
-            }
-        }
-    } }
+@Composable
+private fun AlbumShortcut(album: LibAlbum) {
+    val nav = LocalNavigator.current
+    ShortcutTile(
+        album.displayTitle,
+        { nav.push(Route.Album(albumId = album.id, title = album.displayTitle, artist = album.albumArtist.orEmpty())) },
+        artwork = album.coverUrl,
+        focusKey = "go:${album.id}",
+        hero = HeroInfo(album.displayTitle, facts("Album", album.albumArtist, album.year), songCount(album.trackCount).takeIf { album.trackCount > 0 }, album.coverUrl),
+    )
 }
 
 /** In place of Home when nothing could be loaded: what's wrong, and what to do about it. */
 @Composable
 private fun ServerProblem(error: Throwable, serverUrl: String, onRetry: () -> Unit) {
     val switch = switchUserMenu()
-    // When the server answers, Home's first card takes focus from these buttons.
+    // When the server answers, Home's first item takes focus from these buttons.
     val focus = LocalFocusMemory.current
     DisposableEffect(focus) { onDispose { focus?.startOver() } }
     val offline = (error as? ApiException)?.status == 0
@@ -297,7 +242,7 @@ private fun ServerProblem(error: Throwable, serverUrl: String, onRetry: () -> Un
             style = MaterialTheme.typography.bodyLarge,
             color = AurralColors.Subtle,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 10.dp, bottom = 24.dp).widthIn(max = 560.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 22.dp).widthIn(max = 440.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ActionButton("Try again", Icons.Refresh, onRetry, emphasized = true, focusKey = "home:retry", primary = true)
@@ -306,70 +251,46 @@ private fun ServerProblem(error: Throwable, serverUrl: String, onRetry: () -> Un
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.recommendedShelf(recommended: List<DiscoverArtist>) {
-    if (recommended.isEmpty()) return
-    item("recommended") {
-        Shelf("Recommended for you", Modifier.wholeSection()) {
-            items(recommended, key = { it.id!! }) { artist ->
-                CatalogArtistCard(
-                    mbid = artist.id!!,
-                    name = artist.name,
-                    image = artist.image ?: artist.imageUrl ?: artistImagePath(artist.id!!),
-                    subtitle = artist.sourceArtist?.let { "Like $it" },
-                    focusKey = "rec:${artist.id}",
-                )
+private fun LazyListScope.artistShelf(key: String, title: String, artists: List<com.aurral.tv.core.DiscoverArtist>?, subtitle: (com.aurral.tv.core.DiscoverArtist) -> String?) {
+    val known = artists.orEmpty().filter { it.id != null }.distinctBy { it.id }
+    if (known.isEmpty()) return
+    item(key, "shelf") {
+        Shelf(title) {
+            items(known, key = { it.id!! }) { artist ->
+                CatalogArtistCard(artist.id!!, artist.name, artist.image ?: artist.imageUrl ?: artistImagePath(artist.id!!), subtitle(artist), "$key:${artist.id}")
             }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.popularShelf(popular: List<DiscoverArtist>) {
-    if (popular.isEmpty()) return
-    item("popular") {
-        Shelf("Popular now", Modifier.wholeSection()) {
-            items(popular, key = { it.id!! }) { artist ->
-                CatalogArtistCard(artist.id!!, artist.name, artist.image ?: artist.imageUrl, null, "pop:${artist.id}")
-            }
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.albumShelf(key: String, title: String, albums: List<LibAlbum>?) {
+private fun LazyListScope.albumShelf(key: String, title: String, albums: List<LibAlbum>?) {
     if (albums.isNullOrEmpty()) return
-    item(key) {
-        Shelf(title, Modifier.wholeSection()) {
-            items(albums, key = { it.id }) { album -> AlbumCard(album, "$key:${album.id}") }
-        }
+    item(key, "shelf") {
+        Shelf(title) { items(albums, key = { it.id }) { album -> AlbumCard(album, "$key:${album.id}") } }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.playlistShelf(
-    key: String,
-    title: String,
-    playlists: List<com.aurral.tv.core.BrowsePlaylistSummary>?,
-) {
+private fun LazyListScope.playlistShelf(key: String, title: String, playlists: List<BrowsePlaylistSummary>?) {
     if (playlists.isNullOrEmpty()) return
-    item(key) {
-        Shelf(title, Modifier.wholeSection()) {
-            items(playlists, key = { "${it.provider}:${it.id}" }) { playlist ->
-                BrowsePlaylistCard(playlist, "$key:${playlist.provider}:${playlist.id}")
-            }
+    item(key, "shelf") {
+        Shelf(title) {
+            items(playlists, key = { "${it.provider}:${it.id}" }) { playlist -> BrowsePlaylistCard(playlist, "$key:${playlist.provider}:${playlist.id}") }
         }
     }
 }
 
 /** Radio from the Library songs played last, as Autoplay seeds it; before any play, a shuffle. */
-fun startYourRadio(actions: com.aurral.tv.ui.Actions) {
-    actions.playLoaded("Couldn't start Your Radio.") { api -> yourRadio(api) }
+fun startYourRadio(actions: Actions) {
+    actions.playLoaded("Couldn't start Your Radio.", from = YOUR_RADIO to null) { api -> yourRadio(api) }
 }
 
-internal suspend fun yourRadio(api: com.aurral.tv.core.AurralApi): List<com.aurral.tv.core.Track> {
+internal suspend fun yourRadio(api: AurralApi): List<Track> {
     val recent = api.library("tracks", pageSize = 5, sort = "played", direction = "asc", availableOnly = true).tracks
     return if (recent.isEmpty()) api.randomLibraryTracks().map { it.toTrack() }
     else api.radio(trackIds = recent.map { it.id }, limit = 50).map { it.toTrack() }
 }
 
 /** Shuffles the Library, or the part of it [source] picks. */
-fun shuffleLibrary(actions: com.aurral.tv.ui.Actions, source: LibrarySource = LibrarySource()) {
-    actions.playLoaded("Couldn't shuffle your Library.", shuffle = true, source = source) { api -> api.randomLibraryTracks(source).map { it.toTrack() } }
+fun shuffleLibrary(actions: Actions, source: LibrarySource = LibrarySource(), from: String = "Your Library") {
+    actions.playLoaded("Couldn't shuffle your Library.", shuffle = true, source = source, from = from to null) { api -> api.randomLibraryTracks(source).map { it.toTrack() } }
 }

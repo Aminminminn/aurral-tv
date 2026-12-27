@@ -1,6 +1,7 @@
 package com.aurral.tv.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -19,14 +20,16 @@ object Icons {
     /** As thin as Aurral draws its icons. */
     private const val LINE = 1.5f
 
-    private fun icon(name: String, vararg paths: String, filled: Boolean = false): ImageVector =
+    /** [solid] parts are filled, and where two of them overlap there is a hole. */
+    private fun icon(name: String, vararg paths: String, filled: Boolean = false, solid: String? = null, line: Float = LINE): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            if (solid != null) addPath(absoluteMovesAfterClose(addPathNodes(solid)), pathFillType = PathFillType.EvenOdd, fill = SolidColor(Color.White))
             paths.forEach {
                 addPath(
                     absoluteMovesAfterClose(addPathNodes(it)),
                     fill = if (filled) SolidColor(Color.White) else null,
                     stroke = SolidColor(Color.White),
-                    strokeLineWidth = LINE,
+                    strokeLineWidth = line,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 )
@@ -43,10 +46,18 @@ object Icons {
         "m21 21-4.34-4.34",
         "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0z",
     )
-    val Library = icon(
-        "book",
-        "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+    /** The page showing has its icon filled in the top bar. */
+    val HomeFilled = icon("house-filled", "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", solid = "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22v-9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v9z")
+    val SearchFilled = icon(
+        "search-filled",
+        "m21 21-4.34-4.34",
+        "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0z",
+        solid = "M6.5 11a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0z",
     )
+    val Library = icon("library", "m16 6 4 14", "M12 6v14", "M8 8v12", "M4 4v16")
+    val LibraryFilled = icon("library-filled", "m16 6 4 14", "M12 6v14", "M8 8v12", "M4 4v16", line = 3f)
+    val More = icon("ellipsis", solid = "M3.4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z M10.4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z M17.4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z")
+    val AddCircle = icon("circle-plus", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", "M8 12h8", "M12 8v8")
     val Playlists = icon(
         "list-music",
         "M16 5H3",

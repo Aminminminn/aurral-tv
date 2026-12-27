@@ -1,43 +1,29 @@
 package com.aurral.tv.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.aurral.tv.core.Session
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
 import com.aurral.tv.ui.LocalApp
 import com.aurral.tv.ui.LocalPlayer
+import com.aurral.tv.ui.components.Pressable
+import com.aurral.tv.ui.components.Round
+import com.aurral.tv.ui.components.focusRing
 import kotlinx.coroutines.delay
 
 /**
@@ -64,14 +50,14 @@ fun WhoIsListeningScreen(current: Session, onDone: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Who's listening?", style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(36.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(28.dp), contentPadding = PaddingValues(16.dp)) {
             items(people, key = { "${it.serverUrl}|${it.user?.id}|${it.user?.username}" }) { person ->
                 val isCurrent = person === current
                 PersonTile(
                     name = person.displayName,
                     detail = person.address.takeIf { severalServers && person.user != null },
-                    icon = Icons.Person,
+                    icon = null,
                     modifier = if (isCurrent) Modifier.focusRequester(firstFocus) else Modifier,
                 ) {
                     if (!isCurrent) {
@@ -94,30 +80,16 @@ fun WhoIsListeningScreen(current: Session, onDone: () -> Unit) {
 }
 
 @Composable
-private fun PersonTile(name: String, detail: String?, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(180.dp)) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier.size(160.dp),
-            shape = ClickableSurfaceDefaults.shape(shape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = AurralColors.Clear,
-                contentColor = AurralColors.Subtle,
-                focusedContainerColor = AurralColors.Clear,
-                focusedContentColor = AurralColors.Text,
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, AurralColors.Brand), shape = shape)),
-        ) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, null, modifier = Modifier.size(72.dp))
+private fun PersonTile(name: String, detail: String?, icon: ImageVector?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Pressable(onClick, modifier.width(124.dp)) { focused ->
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(106.dp).focusRing(focused, Round).background(AurralColors.SurfaceHigh, CircleShape), contentAlignment = Alignment.Center) {
+                if (icon != null) Icon(icon, null, modifier = Modifier.size(38.dp))
+                else Text(name.take(1).uppercase(), style = MaterialTheme.typography.displaySmall)
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        if (detail != null) {
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = AurralColors.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.labelMedium, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

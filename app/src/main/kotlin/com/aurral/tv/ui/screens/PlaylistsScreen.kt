@@ -1,177 +1,27 @@
 package com.aurral.tv.ui.screens
 
-import com.aurral.tv.ui.components.TitleTop
-import com.aurral.tv.ui.components.ScreenTitle
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import com.aurral.tv.core.PlaylistJob
+import com.aurral.tv.core.Track
 import com.aurral.tv.core.toTrack
+import com.aurral.tv.core.toTracks
+import com.aurral.tv.data.PageResult
 import com.aurral.tv.data.Query
 import com.aurral.tv.data.friendly
+import com.aurral.tv.data.paged
 import com.aurral.tv.data.query
-import com.aurral.tv.ui.Icons
-import com.aurral.tv.ui.LocalApi
-import com.aurral.tv.ui.LocalApp
-import com.aurral.tv.ui.LocalMenu
-import com.aurral.tv.ui.LocalNavigator
-import com.aurral.tv.ui.LocalSession
-import com.aurral.tv.ui.components.ActionButton
-import com.aurral.tv.ui.components.EmptyView
-import com.aurral.tv.ui.components.ErrorView
-import com.aurral.tv.ui.components.Loading
-import com.aurral.tv.ui.components.MediaCard
-import com.aurral.tv.ui.components.MenuItem
-import com.aurral.tv.ui.components.ScreenPadding
-import com.aurral.tv.ui.components.StillWhenVisibleScrolling
-import com.aurral.tv.ui.components.SectionAtTopScrolling
-import com.aurral.tv.ui.components.wholeSection
-import com.aurral.tv.ui.components.coverAboveSection
-import com.aurral.tv.ui.components.Shelf
+import com.aurral.tv.ui.*
+import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import com.aurral.tv.ui.rememberActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Ways to find new music: the user's flows first, then Browse playlists by category. Made for you lives on Home. */
-@Composable
-fun DiscoverScreen() {
-    val nav = LocalNavigator.current
-    val api = LocalApi.current
-    val canOpenPlaylists = LocalSession.current.user?.canOpenPlaylists != false
-    val mine = query("playlists/status", staleMs = 15_000) { if (canOpenPlaylists) it.playlists() else null }
-    val browse = query("browse/shelf", staleMs = 10 * 60_000) { it.browseShelf() }
-
-    val status = mine.data
-    val flows = status?.flows.orEmpty()
-    val categories = browse.data?.categories.orEmpty().filter { it.playlists.isNotEmpty() }
-    if (flows.isEmpty() && browse.data == null) {
-        val error = browse.error ?: mine.error
-        return if (error != null && !browse.loading && !mine.loading) ErrorView(error, { mine.refresh(); browse.refresh() }) else Loading()
-    }
-
-    // The page title rides with the first shelf, so it stays on screen there.
-    val title: @Composable () -> Unit = { ScreenTitle("Discover", Modifier.padding(bottom = 6.dp)) }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    SectionAtTopScrolling { LazyColumn(Modifier.fillMaxSize().coverAboveSection(listState), state = listState, contentPadding = PaddingValues(top = TitleTop, bottom = 240.dp)) {
-        if (flows.isEmpty() && categories.isEmpty()) item("title") { title() }
-        if (flows.isNotEmpty()) {
-            item("flows") {
-                Shelf("Flows", Modifier.wholeSection(), above = title) {
-                    items(flows, key = { it.id }) { flow ->
-                        val stats = status?.flowStats?.get(flow.id)
-                        MediaCard(
-                            title = flow.name,
-                            subtitle = listOfNotNull(
-                                if (flow.enabled) "Flow" else "Flow · paused",
-                                stats?.done?.takeIf { it > 0 }?.let { songCount(it) },
-                            ).joinToString(" · "),
-                            artwork = api.flowArtworkPath(flow.id, flow.artworkRevision),
-                            placeholder = Icons.Playlists,
-                            onClick = { nav.push(Route.Playlist(flow.id, flow.name, isFlow = true)) },
-                            focusKey = "pl:flow:${flow.id}",
-                            primary = flow == flows.first(),
-                        )
-                    }
-                }
-            }
-        }
-        val browseError = browse.error
-        if (browse.data == null && browseError != null && !browse.loading) {
-            item("browse-error") { ErrorView(browseError, browse::refresh, Modifier.padding(vertical = 24.dp)) }
-        } else if (browse.data != null && categories.isEmpty() && flows.isEmpty()) {
-            item("none") {
-                EmptyView("Nothing to discover yet", "Make a flow in Aurral's web app, or check back once Aurral can reach its sources.", Modifier.padding(vertical = 24.dp))
-            }
-        }
-        categories.forEachIndexed { index, category ->
-            item("cat:${category.id}") {
-                Shelf(category.name, Modifier.wholeSection(), above = title.takeIf { flows.isEmpty() && index == 0 }) {
-                    items(category.playlists, key = { "${it.provider}:${it.id}" }) {
-                        BrowsePlaylistCard(
-                            it,
-                            "pl:cat:${category.id}:${it.provider}:${it.id}",
-                            primary = flows.isEmpty() && index == 0 && it == category.playlists.first(),
-                        )
-                    }
-                }
-            }
-        }
-    } }
-}
-
-/** The playlists the user keeps and adds songs to, as the Library's Playlists tab. Flows are on Discover. */
-@Composable
-internal fun PlaylistGrid() {
-    val nav = LocalNavigator.current
-    val api = LocalApi.current
-    val mine = query("playlists/status", staleMs = 15_000) { it.playlists() }
-    val status = mine.data ?: return if (mine.error != null && !mine.loading) ErrorView(mine.error!!, mine::refresh) else Loading()
-    val playlists = status.staticPlaylists
-    val actions = rememberActions()
-    RefreshOnPlaylistChange(mine)
-    val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    ReportScrolled(state)
-    val chrome = LocalLibraryChrome.current
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(170.dp),
-        state = state,
-        contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 12.dp, bottom = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
-    ) {
-        item("new") {
-            MediaCard(
-                title = "New playlist",
-                modifier = Modifier.reportRow(chrome, state, 0),
-                subtitle = if (playlists.isEmpty()) "Then hold OK on songs to add them" else null,
-                artwork = null,
-                width = Dp.Unspecified,
-                placeholder = Icons.Add,
-                onClick = { actions.newPlaylist() },
-                focusKey = "pl:new",
-                primary = playlists.isEmpty(),
-            )
-        }
-        itemsIndexed(playlists, key = { _, playlist -> playlist.id }) { index, playlist ->
-            MediaCard(
-                title = playlist.name,
-                subtitle = listOfNotNull(songCount(playlist.trackCount), playlist.ownerUsername).joinToString(" · "),
-                artwork = api.flowArtworkPath(playlist.id, playlist.artworkRevision),
-                width = Dp.Unspecified,
-                placeholder = Icons.Playlists,
-                onClick = { nav.push(Route.Playlist(playlist.id, playlist.name, isFlow = false)) },
-                onLongClick = { actions.playlistMenu(playlist) },
-                // One past New playlist, which comes first.
-                modifier = Modifier.reportRow(chrome, state, index + 1),
-                focusKey = "pl:static:${playlist.id}",
-                primary = index == 0,
-            )
-        }
-    }
-}
-
 /** Reads the playlists again after one was changed, here or from a song's menu. */
 @Composable
-private fun RefreshOnPlaylistChange(vararg queries: Query<*>) {
+internal fun RefreshOnPlaylistChange(vararg queries: Query<*>) {
     val app = LocalApp.current
     val changes by app.playlistChanges.collectAsState()
     val seen = remember { changes }
@@ -295,45 +145,44 @@ fun PlaylistScreen(route: Route.Playlist) {
         )
     }
 
-    StillWhenVisibleScrolling { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item("header") {
-            DetailHeader(
-                artwork = route.artworkUrl ?: api.flowArtworkPath(route.id, flow?.artworkRevision ?: playlist?.artworkRevision),
-                eyebrow = if (route.isFlow) "Flow" else "Playlist",
-                title = flow?.name ?: playlist?.name ?: route.name,
-                subtitle = playlist?.ownerUsername?.let { "By $it" },
-                placeholder = Icons.Playlists,
-                detail = listOfNotNull(
-                    songCount(list.size),
-                    totalLength(tracks),
-                    if (pending > 0) "$pending not ready yet" else null,
-                    if (!recordHistory) "Not saved to listening history" else null,
-                ).joinToString(" · "),
-            ) {
-                ActionButton("Play", Icons.Play, { actions.play(tracks) }, emphasized = true, enabled = ready > 0, focusKey = "playlist:play", primary = true)
-                ActionButton("Shuffle", Icons.Shuffle, { actions.play(tracks, shuffle = true) }, enabled = ready > 0, focusKey = "playlist:shuffle")
-                if (editable != null && editable.isManagedBy(session.user)) {
-                    ActionButton("Rename", Icons.Edit, { actions.renamePlaylist(editable) }, focusKey = "playlist:rename")
-                    ActionButton("Delete", Icons.Delete, { actions.deletePlaylist(editable) { if (nav.current == route) nav.pop() } }, focusKey = "playlist:delete")
-                }
-                if (flow != null && session.user?.canOpenPlaylists == true) {
-                    ActionButton(
-                        if (running) "Refreshing…" else "Refresh flow",
-                        Icons.Refresh,
-                        {
-                            actions.launch("Couldn't refresh the flow.") {
-                                api.runFlow(flow.id)
-                                running = true
-                                app.cache.invalidate("${api.serverUrl}|playlist")
-                                actions.toast("Aurral is refreshing ${flow.name}.")
-                            }
-                        },
-                        enabled = !running,
-                        focusKey = "playlist:run",
-                    )
-                }
+    val title = flow?.name ?: playlist?.name ?: route.name
+    val cover = route.artworkUrl ?: api.flowArtworkPath(route.id, flow?.artworkRevision ?: playlist?.artworkRevision)
+    val from = title to cover
+    CollectionPage(
+        CollectionInfo(
+            title, playlist?.ownerUsername,
+            facts(if (route.isFlow) "Flow" else "Playlist", songCount(list.size), if (pending > 0) "$pending not ready yet" else totalLength(tracks), if (!recordHistory) "Not saved to listening history" else null),
+            cover, Icons.Playlists, backdrop = true,
+        ),
+        tracks,
+        onPlay = { actions.play(tracks, from = from) },
+        buttons = {
+            RoundButton(Icons.Shuffle, "Shuffle", { actions.play(tracks, shuffle = true, from = from) }, enabled = ready > 0, size = 36.dp, container = AurralColors.Clear, focusKey = "playlist:shuffle")
+            if (flow != null && session.user?.canOpenPlaylists == true) {
+                RoundButton(
+                    Icons.Refresh, "Refresh flow",
+                    {
+                        actions.launch("Couldn't refresh the flow.") {
+                            api.runFlow(flow.id)
+                            running = true
+                            app.cache.invalidate("${api.serverUrl}|playlist")
+                            actions.toast("Aurral is refreshing ${flow.name}.")
+                        }
+                    },
+                    enabled = !running, size = 36.dp, container = AurralColors.Clear, focusKey = "playlist:run",
+                )
             }
-        }
+            RoundButton(Icons.More, "More", {
+                menu.show(title, listOfNotNull(
+                    MenuItem("Play next", Icons.PlayNext) { actions.playNext(tracks, title) },
+                    MenuItem("Add to queue", Icons.Queue) { actions.enqueue(tracks, title) },
+                ) + if (editable == null || !editable.isManagedBy(session.user)) emptyList() else listOf(
+                    MenuItem("Rename", Icons.Edit) { actions.renamePlaylist(editable) },
+                    MenuItem("Delete playlist", Icons.Delete) { actions.deletePlaylist(editable) { if (nav.current == route) nav.pop() } },
+                ))
+            }, size = 36.dp, iconSize = 18.dp, container = AurralColors.Clear, focusKey = "playlist:more")
+        },
+    ) {
         if (list.isEmpty()) {
             item("empty") {
                 EmptyView(
@@ -343,15 +192,14 @@ fun PlaylistScreen(route: Route.Playlist) {
             }
         }
         trackList(
-            "playlisttrack",
-            tracks,
-            numbered = true,
-            onPlay = { index -> if (tracks[index].isPlayable) actions.play(tracks, index) else actions.trackMenu(tracks[index], extra = editItems(index)) },
+            "playlisttrack", tracks,
+            onPlay = { index -> if (tracks[index].isPlayable) actions.play(tracks, index, from = from) else actions.trackMenu(tracks[index], extra = editItems(index)) },
             onMenu = { actions.trackMenu(tracks[it], tracks, it, editItems(it)) },
+            onSave = { actions.toggleFavorite(tracks[it].favoriteId, tracks[it].title) },
             showAlbum = true,
             status = { labels[it.key] },
         )
-    } }
+    }
 }
 
 @Composable
@@ -370,48 +218,94 @@ fun BrowsePlaylistScreen(route: Route.BrowsePlaylist) {
     val libraryId = savedId ?: playlist.libraryPlaylistId
     val name = playlist.name.ifBlank { route.name }
 
-    StillWhenVisibleScrolling { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
-        item("header") {
-            DetailHeader(
-                artwork = playlist.artworkUrl ?: route.artworkUrl,
-                eyebrow = "Playlist",
-                title = name,
-                subtitle = playlist.curator,
-                placeholder = Icons.Playlists,
-                detail = listOfNotNull(
-                    songCount(tracks.size),
-                    "$owned in your Library",
-                    playlist.description?.takeIf { it.isNotBlank() },
-                ).joinToString(" · "),
-            ) {
-                ActionButton("Play", Icons.Play, { actions.play(tracks) }, emphasized = true, focusKey = "browse:play", primary = true)
-                ActionButton("Shuffle", Icons.Shuffle, { actions.play(tracks, shuffle = true) }, focusKey = "browse:shuffle")
-                if (libraryId != null) {
-                    ActionButton("Open in Library", Icons.Library, {
-                        nav.push(Route.Playlist(libraryId, name, isFlow = false, artworkUrl = playlist.artworkUrl))
-                    }, focusKey = "browse:open")
-                } else if (session.user?.canOpenPlaylists == true) {
-                    ActionButton("Save to Library", Icons.Add, {
-                        actions.launch("Couldn't save the playlist.") {
-                            val result = api.saveBrowsePlaylist(route.provider, route.id)
-                            savedId = result.playlistId.ifBlank { null }
-                            app.cache.invalidate("${api.serverUrl}|playlists")
-                            actions.toast(
-                                if (result.alreadyAdded) "$name is already in your Library."
-                                else "Saved $name. Aurral will fetch the songs you don't have.",
-                            )
-                        }
-                    }, focusKey = "browse:save")
-                }
+    val cover = playlist.artworkUrl ?: route.artworkUrl
+    val from = name to cover
+    CollectionPage(
+        CollectionInfo(name, playlist.curator, facts("Playlist", songCount(tracks.size), "$owned in your Library"), cover, Icons.Playlists, backdrop = true),
+        tracks,
+        onPlay = { actions.play(tracks, from = from) },
+        buttons = {
+            if (libraryId != null) {
+                RoundButton(Icons.Check, "Open in Library", {
+                    nav.push(Route.Playlist(libraryId, name, isFlow = false, artworkUrl = playlist.artworkUrl))
+                }, size = 36.dp, container = AurralColors.Clear, focusKey = "browse:open")
+            } else if (session.user?.canOpenPlaylists == true) {
+                RoundButton(Icons.AddCircle, "Save to Library", {
+                    actions.launch("Couldn't save the playlist.") {
+                        val result = api.saveBrowsePlaylist(route.provider, route.id)
+                        savedId = result.playlistId.ifBlank { null }
+                        app.cache.invalidate("${api.serverUrl}|playlists")
+                        actions.toast(
+                            if (result.alreadyAdded) "$name is already in your Library."
+                            else "Saved $name. Aurral will fetch the songs you don't have.",
+                        )
+                    }
+                }, size = 36.dp, iconSize = 17.dp, container = AurralColors.Clear, focusKey = "browse:save")
+            }
+            RoundButton(Icons.Shuffle, "Shuffle", { actions.play(tracks, shuffle = true, from = from) }, size = 36.dp, container = AurralColors.Clear, focusKey = "browse:shuffle")
+        },
+    ) {
+        trackList(
+            "browsetrack", tracks,
+            onPlay = { index -> actions.play(tracks, index, from = from) },
+            onMenu = { actions.trackMenu(tracks[it], tracks, it) },
+            onSave = { actions.toggleFavorite(tracks[it].favoriteId, tracks[it].title) },
+            showAlbum = true,
+            status = { if (it.isPreview) "Preview" else null },
+        )
+    }
+}
+
+/** Every favorite song, the last one saved first, as Spotify has its Liked Songs. */
+@Composable
+fun FavoritesScreen() {
+    val actions = rememberActions()
+    val session = LocalSession.current
+    val app = LocalApp.current
+    val source = com.aurral.tv.core.LibrarySource(favorite = true)
+    val list = paged<Track>("library/songs/fav/page", keyOf = { it.key }) { api, page ->
+        val result = api.library("tracks", page = page, pageSize = 100, sort = "newest", direction = "asc", favorite = true, availableOnly = false)
+        PageResult(result.toTracks(), result.hasMore, result.total)
+    }
+    if (list.items.isEmpty() && list.error != null) return ErrorView(list.error!!, { list.retry(app.scope) })
+    if (list.items.isEmpty() && list.loading) return Loading()
+    val tracks = list.items.toList()
+    val from = FAVORITES to null
+    CollectionPage(
+        CollectionInfo(FAVORITES, session.displayName, facts("Playlist", songCount(list.total ?: tracks.size)), null, cover = Cover.Favorites, backdrop = true),
+        tracks,
+        onPlay = { actions.play(tracks, source = source, from = from) },
+        buttons = {
+            RoundButton(Icons.Shuffle, "Shuffle", { shuffleLibrary(actions, source, FAVORITES) }, enabled = tracks.isNotEmpty(), size = 36.dp, container = AurralColors.Clear, focusKey = "favorites:shuffle")
+        },
+    ) {
+        if (tracks.isEmpty()) {
+            item("empty") {
+                EmptyView("No favorites yet", "Choose the plus beside a song to keep it here.")
             }
         }
         trackList(
-            "browsetrack",
-            tracks,
-            numbered = true,
-            onPlay = { index -> actions.play(tracks, index) },
-            onMenu = { actions.trackMenu(tracks[it], tracks, it) },
+            "favorite", tracks,
+            onPlay = { actions.play(tracks, it, source = source, from = from) },
+            onMenu = { actions.trackMenu(tracks[it], tracks, it, source = source) },
+            onSave = { actions.toggleFavorite(tracks[it].favoriteId, tracks[it].title) },
             showAlbum = true,
         )
-    } }
+        if (list.hasMore) item("more") { LaunchedEffect(tracks.size) { list.loadMore(app.scope) } }
+    }
+}
+
+/** The playlists of one of Browse's categories. */
+@Composable
+fun CategoryScreen(route: Route.Category) {
+    val shelf = query("browse/shelf", staleMs = 10 * 60_000) { it.browseShelf() }
+    val data = shelf.data ?: return if (shelf.error != null) ErrorView(shelf.error!!, shelf::refresh) else Loading()
+    val playlists = data.categories.firstOrNull { it.id == route.id }?.playlists.orEmpty()
+    GridPage(route.name) {
+        if (playlists.isEmpty()) wide("empty") { EmptyView("Nothing here right now") }
+        items(playlists.size, key = { "${playlists[it].provider}:${playlists[it].id}" }) { index ->
+            val playlist = playlists[index]
+            BrowsePlaylistCard(playlist, "category:${playlist.provider}:${playlist.id}", primary = index == 0)
+        }
+    }
 }

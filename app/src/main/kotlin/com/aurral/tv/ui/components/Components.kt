@@ -2,128 +2,115 @@
 
 package com.aurral.tv.ui.components
 
-import androidx.compose.runtime.compositionLocalOf
-import androidx.tv.material3.TabDefaults
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.aurral.tv.core.Track
-import com.aurral.tv.core.formatDuration
 import com.aurral.tv.playback.artworkUrl
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
 import com.aurral.tv.ui.LocalApi
 import com.aurral.tv.ui.LocalApp
 import com.aurral.tv.ui.LocalPlayer
+import kotlinx.coroutines.delay
 
-/** Horizontal room the screens keep from the TV's edges. */
-val ScreenPadding = 48.dp
+/** Where pages start on the left; the focused card of a shelf stays here. */
+val ScreenPadding = 46.dp
 
-/** The side menu's strip when it is closed; screens start this far in. */
-val RailWidth = 80.dp
+/** The bottom of the top bar, which every page starts below. */
+val BarBottom = 88.dp
 
-private val ArtworkBackground get() = Brush.linearGradient(listOf(AurralColors.SurfaceHigh, AurralColors.Surface))
+/** A shelf's cards, seven and a bit to the screen. */
+val CardSize = 106.dp
+val CardGap = 20.dp
 
-/** Artwork that falls back to an icon on a dark gradient while it loads or when there is none. */
+/** From one shelf's heading to the next one's. */
+val ShelfPitch = 184.dp
+
+/** Artwork that falls back to an icon on a tile when there is none. */
 @Composable
 fun Artwork(
     url: String?,
     modifier: Modifier = Modifier,
     sizeHint: Dp = 200.dp,
     placeholder: ImageVector = Icons.Album,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = RectangleShape,
 ) {
     val api = LocalApi.current
     val px = with(LocalDensity.current) { sizeHint.roundToPx() }
+    val resolved = remember(url, px) { artworkUrl(api, url, px) }
+    var missing by remember(resolved) { mutableStateOf(resolved == null) }
     Box(
-        modifier
-            .clip(shape)
-            .background(ArtworkBackground),
+        modifier.then(if (shape == RectangleShape) Modifier else Modifier.clip(shape)).background(AurralColors.SurfaceHigh),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(placeholder, contentDescription = null, tint = AurralColors.Tertiary, modifier = Modifier.fillMaxSize(0.34f))
-        val resolved = remember(url, px) { artworkUrl(api, url, px) }
-        if (resolved != null) {
+        if (missing) {
+            Icon(placeholder, contentDescription = null, tint = AurralColors.Tertiary, modifier = Modifier.fillMaxSize(0.4f))
+        } else {
             AsyncImage(
                 model = resolved,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onError = { missing = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
+/** The Favorites cover: a heart on Aurral's own colors. */
 @Composable
-private fun cardBorder(shape: Shape) = ClickableSurfaceDefaults.border(
-    focusedBorder = Border(BorderStroke(3.dp, AurralColors.Brand), inset = 0.dp, shape = shape),
-)
+fun FavoritesCover(modifier: Modifier = Modifier) {
+    Box(modifier.background(favoritesBrush()), contentAlignment = Alignment.Center) {
+        Icon(Icons.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize(0.34f))
+    }
+}
 
-/** A square (or round, for artists) card with a title and subtitle under it. */
+/** What a card shows in place of artwork from the server. */
+enum class Cover { Artwork, Favorites }
+
+/**
+ * A square (or round, for artists) picture with a title and a grey line under
+ * it. On a page with a hero, [hero] is what that shows while this has focus.
+ */
 @Composable
 fun MediaCard(
     title: String,
@@ -131,139 +118,112 @@ fun MediaCard(
     artwork: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 180.dp,
+    width: Dp = CardSize,
     round: Boolean = false,
     placeholder: ImageVector = if (round) Icons.Person else Icons.Album,
     focusKey: String? = null,
     primary: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    hero: HeroInfo? = null,
+    cover: Cover = Cover.Artwork,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = if (round) CircleShape else RoundedCornerShape(12.dp)
-    // An unspecified width fills the space given, such as a grid cell.
-    val fill = width == Dp.Unspecified
-    Column(if (fill) modifier.fillMaxWidth() else modifier.width(width)) {
-        Surface(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            modifier = Modifier
-                .then(if (fill) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(width))
-                .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier),
-            shape = ClickableSurfaceDefaults.shape(shape),
-            colors = ClickableSurfaceDefaults.colors(containerColor = AurralColors.Surface, focusedContainerColor = AurralColors.Surface),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-            border = cardBorder(shape),
-            interactionSource = interaction,
-        ) {
-            Artwork(artwork, Modifier.fillMaxSize(), sizeHint = if (fill) 220.dp else width, placeholder = placeholder, shape = shape)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (focused) AurralColors.Text else AurralColors.Text.copy(alpha = 0.92f),
-            maxLines = 1,
-            overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
-            textAlign = if (round) androidx.compose.ui.text.style.TextAlign.Center else null,
-            modifier = Modifier.fillMaxWidth().then(if (focused) Modifier.basicMarquee() else Modifier),
-        )
-        if (!subtitle.isNullOrBlank()) {
+    val stage = LocalHero.current
+    Pressable(
+        onClick, modifier.width(width), onLongClick, focusKey = focusKey, primary = primary,
+        onFocused = { if (hero != null) stage?.show(hero) },
+    ) { focused ->
+        Column {
+            val art = Modifier.size(width).focusRing(focused, if (round) Round else 0.dp)
+            when (cover) {
+                Cover.Artwork -> Artwork(artwork, art, sizeHint = width, placeholder = placeholder, shape = if (round) CircleShape else RectangleShape)
+                Cover.Favorites -> FavoritesCover(art)
+            }
+            Spacer(Modifier.height(5.dp))
+            val align = if (round) TextAlign.Center else null
             Text(
-                subtitle,
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+                textAlign = align,
+                modifier = Modifier.fillMaxWidth().then(if (focused) Modifier.basicMarquee() else Modifier),
+            )
+            Text(
+                subtitle.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = AurralColors.Subtle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = if (round) androidx.compose.ui.text.style.TextAlign.Center else null,
+                textAlign = align,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
 
-/** A wide card for an action, such as resuming a queue or starting radio. */
+/** One of Home's shortcuts: a small cover with a title of up to two lines. */
 @Composable
-fun ActionCard(
+fun ShortcutTile(
     title: String,
-    subtitle: String?,
-    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     artwork: String? = null,
+    icon: ImageVector? = null,
+    cover: Cover = Cover.Artwork,
     focusKey: String? = null,
     primary: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    hero: HeroInfo? = null,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Surface(
-        onClick = onClick,
-        modifier = modifier
-            .width(340.dp)
-            .height(112.dp)
-            .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = AurralColors.Clear,
-            focusedContainerColor = AurralColors.Clear,
-            contentColor = AurralColors.Text,
-            focusedContentColor = AurralColors.Text,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-        border = cardBorder(shape),
-    ) {
-        Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).background(AurralColors.Brand.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (artwork != null) {
-                    Artwork(artwork, Modifier.fillMaxSize(), sizeHint = 84.dp, shape = RoundedCornerShape(10.dp))
-                } else {
-                    Icon(icon, null, tint = AurralColors.Brand, modifier = Modifier.size(40.dp))
+    val stage = LocalHero.current
+    val shape = RoundedCornerShape(3.dp)
+    Pressable(
+        onClick, modifier.size(200.dp, 48.dp), onLongClick, focusKey = focusKey, primary = primary,
+        onFocused = { if (hero != null) stage?.show(hero) },
+    ) { focused ->
+        Row(Modifier.fillMaxSize().focusRing(focused, 3.dp).clip(shape).background(AurralColors.Surface), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                cover == Cover.Favorites -> FavoritesCover(Modifier.size(48.dp))
+                icon != null -> Box(Modifier.size(48.dp).background(AurralColors.SurfaceHigh), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = AurralColors.Text, modifier = Modifier.size(20.dp))
                 }
+                else -> Artwork(artwork, Modifier.size(48.dp), sizeHint = 48.dp)
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AurralColors.Subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
         }
     }
 }
 
 /**
- * A titled row of cards. Up and down land on the card directly above or below;
- * the screen's focus memory, not the row, brings Back to the card last opened.
+ * A titled row of cards. The one in focus stays at the left margin and the row
+ * slides under it; at its end, focus goes on to the last cards instead. Up and
+ * down land on the card a row was left at.
  */
 @Composable
-fun Shelf(title: String, modifier: Modifier = Modifier, above: (@Composable () -> Unit)? = null, content: LazyListScope.() -> Unit) {
+fun Shelf(title: String, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     // Coming into a shelf from above or below lands on its first card, not on
     // whichever card happens to sit nearest; coming back lands where you were.
     val first = remember { FocusRequester() }
-    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val state = rememberLazyListState()
     StayAtStart(state)
-    Column(modifier.fillMaxWidth().keepHeadingInView()) {
-        // Such as a page title that belongs with its first shelf.
-        above?.invoke()
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = ScreenPadding, bottom = 4.dp),
-        )
-        val row: @Composable () -> Unit = {
+    Column(modifier.fillMaxWidth().wholeSection().staysInRow()) {
+        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, modifier = Modifier.padding(start = ScreenPadding))
+        PinnedScrolling(ScreenPadding) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth().focusRestorer(first),
                 state = state,
-                contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                // Room for the outline above and below the cards.
+                contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = 15.dp),
+                horizontalArrangement = Arrangement.spacedBy(CardGap),
                 content = { FirstItemScope(this, first).content() },
             )
         }
-        // On a page that keeps still while its buttons take focus, cards still scroll as usual.
-        val rowScrolling = LocalRowScrolling.current
-        if (rowScrolling != null) CompositionLocalProvider(LocalBringIntoViewSpec provides rowScrolling, content = row) else row()
     }
 }
 
@@ -273,10 +233,10 @@ fun Shelf(title: String, modifier: Modifier = Modifier, above: (@Composable () -
  * would leave the new one out of sight to the left.
  */
 @Composable
-private fun StayAtStart(state: androidx.compose.foundation.lazy.LazyListState) {
-    androidx.compose.runtime.LaunchedEffect(state) {
+private fun StayAtStart(state: LazyListState) {
+    LaunchedEffect(state) {
         var start: Any? = null
-        androidx.compose.runtime.snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { shown ->
+        snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { shown ->
             val first = shown.firstOrNull() ?: return@collect
             val before = shown.find { it.key == start }
             when {
@@ -286,33 +246,6 @@ private fun StayAtStart(state: androidx.compose.foundation.lazy.LazyListState) {
                 else -> start = null
             }
         }
-    }
-}
-
-/**
- * Brings the whole of what this modifies on screen when focus comes into it, so
- * a section's heading never sits cut off above the card or song in focus. It
- * runs just after the list's own scrolling to the focused item.
- */
-@Composable
-fun Modifier.keepHeadingInView(): Modifier {
-    val keep = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
-    return this
-        .bringIntoViewRequester(keep)
-        .onFocusChanged { if (it.hasFocus) scope.launch { delay(60); keep.bringIntoView() } }
-}
-
-/**
- * The first row under a section's [title], kept together with it: focus on the
- * row brings the title on screen too. Later rows pass null and show only [content].
- */
-@Composable
-fun UnderHeading(title: String?, content: @Composable () -> Unit) {
-    if (title == null) return content()
-    Column(Modifier.fillMaxWidth().keepHeadingInView()) {
-        SectionTitle(title, Modifier.padding(horizontal = ScreenPadding))
-        content()
     }
 }
 
@@ -344,7 +277,7 @@ private class FirstItemScope(private val scope: LazyListScope, private val first
     }
 }
 
-/** A pill button: grey at rest, Aurral's lime when focused. */
+/** A pill with a word in it. White when [emphasized], such as the choice that is on or the main one of a few. */
 @Composable
 fun ActionButton(
     label: String?,
@@ -356,187 +289,210 @@ fun ActionButton(
     focusKey: String? = null,
     primary: Boolean = false,
     tint: Color? = null,
-    compact: Boolean = LocalCompactButtons.current,
-    // Smaller still, for options that should stay in the background.
-    small: Boolean = false,
-    // A fixed width, so a label that changes (Play, Pause) doesn't move what is beside it.
-    width: Dp? = null,
+    height: Dp = 36.dp,
+    onFocused: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(50)
-    val height = if (small) 28.dp else if (compact) 36.dp else 48.dp
-    var focused by remember { mutableStateOf(false) }
-    // A brief nudge forward on press, so a click is felt even when nothing else moves.
-    val pulse = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
-    Surface(
-        onClick = {
-            scope.launch {
-                pulse.animateTo(1.12f, tween(90, easing = FastOutSlowInEasing))
-                pulse.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
-            }
-            onClick()
-        },
-        enabled = enabled,
-        modifier = modifier
-            .then(if (width != null) Modifier.width(width) else Modifier)
-            .height(height)
-            .onFocusChanged { focused = it.isFocused }
-            .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (emphasized) AurralColors.Brand.copy(alpha = 0.22f) else AurralColors.SurfaceHigh,
-            contentColor = if (emphasized) AurralColors.BrandStrong else AurralColors.Text,
-            focusedContainerColor = AurralColors.Brand,
-            focusedContentColor = AurralColors.OnBrand,
-            disabledContainerColor = AurralColors.Surface,
-            disabledContentColor = AurralColors.Tertiary,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-    ) {
+    Pressable(onClick, modifier.height(height), enabled = enabled, focusKey = focusKey, primary = primary, onFocused = onFocused) { focused ->
         Row(
             Modifier
-                .then(if (width != null) Modifier.fillMaxWidth() else Modifier)
-                .padding(horizontal = if (label == null || small) 12.dp else if (compact) 16.dp else 22.dp)
-                .height(height)
-                .graphicsLayer { scaleX = pulse.value; scaleY = pulse.value },
+                .focusRing(focused, Round)
+                .fillMaxHeight()
+                .background(if (emphasized && enabled) Color.White else AurralColors.SurfaceHigh, CircleShape)
+                .alpha(if (enabled) 1f else 0.4f)
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (small) 6.dp else if (compact) 8.dp else 10.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (icon != null) {
-                Icon(
-                    icon,
-                    contentDescription = label,
-                    modifier = Modifier.size(if (small) 14.dp else if (compact) 18.dp else 24.dp),
-                    // A lit icon would vanish on a focused button of the same color.
-                    tint = tint?.takeUnless { focused } ?: androidx.tv.material3.LocalContentColor.current,
-                )
-            }
-            if (label != null) {
-                Text(
-                    label,
-                    style = if (small) MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp) else if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            }
+            val color = if (emphasized && enabled) Color.Black else AurralColors.Text
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = tint ?: color)
+            if (label != null) Text(label, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
         }
     }
 }
 
-/** One song in a list: number or cover, title and artist, length, and a heart when starred. */
+/** One of a row of choices, the one that is on filled white. */
+@Composable
+fun Chip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, focusKey: String? = null, primary: Boolean = false) =
+    ActionButton(label, icon, onClick, modifier, emphasized = selected, focusKey = focusKey, primary = primary, height = 32.dp)
+
+/** A round button with only an icon. [label] is what it does, for a screen reader. */
+@Composable
+fun RoundButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    iconSize: Dp = 16.dp,
+    container: Color = Color(0x8C303030),
+    tint: Color = AurralColors.Text,
+    enabled: Boolean = true,
+    focusKey: String? = null,
+    primary: Boolean = false,
+    onFocused: (() -> Unit)? = null,
+) {
+    Pressable(onClick, modifier.size(size), enabled = enabled, focusKey = focusKey, primary = primary, label = label, onFocused = onFocused) { focused ->
+        Box(
+            Modifier.fillMaxSize().focusRing(focused, Round, gap = 1.5.dp).background(container, CircleShape).alpha(if (enabled) 1f else 0.4f),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize)) }
+    }
+}
+
+/** The one button in the accent color: plays, or pauses what it played. */
+@Composable
+fun PlayButton(playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 44.dp, enabled: Boolean = true, focusKey: String? = null, primary: Boolean = false, white: Boolean = false, onFocused: (() -> Unit)? = null) =
+    RoundButton(
+        if (playing) Icons.Pause else Icons.Play, if (playing) "Pause" else "Play", onClick, modifier, size,
+        iconSize = size * 0.38f,
+        container = if (white) Color.White else AurralColors.Brand,
+        tint = if (white) Color.Black else AurralColors.OnBrand,
+        enabled = enabled, focusKey = focusKey, primary = primary, onFocused = onFocused,
+    )
+
+/** A plus, or a check on the accent color once it is a favorite. */
+@Composable
+fun SaveButton(saved: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 36.dp, container: Color = Color.Transparent, focusKey: String? = null, onFocused: (() -> Unit)? = null) {
+    Pressable(onClick, modifier.size(size), focusKey = focusKey, label = if (saved) "Remove from favorites" else "Add to favorites", onFocused = onFocused) { focused ->
+        Box(Modifier.fillMaxSize().focusRing(focused, Round, gap = 1.dp).background(container, CircleShape), contentAlignment = Alignment.Center) {
+            if (saved) SavedMark() else Icon(Icons.AddCircle, null, tint = AurralColors.Text, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+@Composable
+fun SavedMark(modifier: Modifier = Modifier) {
+    Box(modifier.size(15.dp).background(AurralColors.Brand, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Check, "Favorite", tint = AurralColors.OnBrand, modifier = Modifier.size(10.dp))
+    }
+}
+
+/** Three bars that dance while the song plays and stand still while it is paused. */
+@Composable
+fun PlayingBars(moving: Boolean, modifier: Modifier = Modifier, color: Color = AurralColors.Brand) {
+    val step = remember { mutableIntStateOf(0) }
+    LaunchedEffect(moving) {
+        // A dozen times a second reads as movement, and is a fifth of the drawing.
+        while (moving) {
+            delay(83)
+            step.intValue += 1
+        }
+    }
+    // In a layer of its own, so only the bars are drawn again.
+    Box(modifier.size(13.dp, 12.dp).graphicsLayer {}.drawBehind {
+        val bar = size.width / 4.4f
+        for (i in 0..2) {
+            val high = BARS[i][step.intValue % BARS[i].size] * size.height
+            drawRect(color, Offset(i * bar * 1.7f, size.height - high), Size(bar, high))
+        }
+    })
+}
+
+private val BARS = listOf(
+    floatArrayOf(0.45f, 0.6f, 0.8f, 1f, 0.9f, 0.7f, 0.5f, 0.35f, 0.3f),
+    floatArrayOf(1f, 0.85f, 0.65f, 0.5f, 0.4f, 0.55f, 0.75f),
+    floatArrayOf(0.7f, 0.5f, 0.35f, 0.5f, 0.75f, 0.95f, 1f, 0.85f),
+)
+
+/** How wide the picture in a song's row is: the band an album's rows have, or a square. */
+val AlbumThumb = 112.dp
+val SquareThumb = 64.dp
+
+/**
+ * One song in a list: its cover, title and artist. The row in focus is filled,
+ * and has Save and More to its right. The playing song is in the accent color,
+ * with moving bars; OK pauses it rather than starting it over.
+ */
 @Composable
 fun TrackRow(
     track: Track,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    number: Int? = null,
-    showArtwork: Boolean = number == null,
+    thumb: Dp = SquareThumb,
+    height: Dp = 63.dp,
     showAlbum: Boolean = false,
+    /** What fills [thumb] beside a cover narrower than it. */
+    band: Color? = null,
     focusKey: String? = null,
     primary: Boolean = false,
-    onLongClick: (() -> Unit)? = null,
+    onMore: (() -> Unit)? = null,
+    onSave: (() -> Unit)? = null,
     status: String? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     val player = LocalPlayer.current
-    val favorites = LocalApp.current.favorites
     val playing = player.current?.key == track.key
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(10.dp)
-    Surface(
-        // On the song already playing, OK pauses or resumes it rather than starting it over.
-        onClick = if (playing) ({ player.toggle() }) else onClick,
-        onLongClick = onLongClick,
-        modifier = modifier
+    val saved = track.favoriteId in LocalApp.current.favorites
+    var here by remember { mutableStateOf(false) }
+    val fill = AurralColors.SurfaceHigh
+    Row(
+        modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = AurralColors.Text,
-            focusedContainerColor = AurralColors.Clear,
-            focusedContentColor = AurralColors.Text,
-        ),
-        // No growth on focus: it nudged the row's contents sideways.
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, AurralColors.Brand), shape = shape)),
-        interactionSource = interaction,
+            .height(height)
+            .onFocusChanged { here = it.hasFocus }
+            .drawBehind {
+                if (!here) return@drawBehind
+                val from = thumb.toPx() - 4.dp.toPx()
+                drawRoundRect(fill, Offset(from, 0f), Size(size.width - from, size.height), CornerRadius(4.dp.toPx()))
+            },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            when {
-                showArtwork -> Artwork(track.artworkUrl, Modifier.size(44.dp), sizeHint = 44.dp, placeholder = Icons.Note, shape = RoundedCornerShape(6.dp))
-                // Numbers and icons share one centred slot, so they line up.
-                playing -> Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        // Focused, it shows what OK will do; otherwise that this song is on.
-                        focused -> Icon(if (player.isPlaying) Icons.Pause else Icons.Play, if (player.isPlaying) "Pause" else "Play", tint = AurralColors.Brand, modifier = Modifier.size(22.dp))
-                        else -> Icon(Icons.Equalizer, "Playing", tint = if (player.isPlaying) AurralColors.Brand else AurralColors.Subtle, modifier = Modifier.size(20.dp))
-                    }
+        Pressable(
+            onClick = if (playing) ({ player.toggle() }) else onClick,
+            onLongClick = onMore,
+            modifier = Modifier.weight(1f).fillMaxHeight().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+            focusKey = focusKey,
+            primary = primary,
+        ) { focused ->
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(thumb).fillMaxHeight().focusRing(focused).background(band ?: AurralColors.Surface), contentAlignment = Alignment.Center) {
+                    Artwork(track.artworkUrl, Modifier.size(height), sizeHint = height, placeholder = Icons.Note)
                 }
-                else -> Text(
-                    number?.toString() ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AurralColors.Subtle,
-                    modifier = Modifier.width(36.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+                Spacer(Modifier.width(20.dp))
+                Column(Modifier.weight(1f).alpha(if (track.isPlayable && !track.isPreview) 1f else 0.5f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (playing) {
+                            PlayingBars(player.isPlaying)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            track.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (playing) AurralColors.Brand else AurralColors.Text,
+                            maxLines = 1,
+                            overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis,
+                            modifier = if (focused) Modifier.basicMarquee() else Modifier,
+                        )
+                    }
+                    Text(
+                        listOfNotNull(status, track.artist, track.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" • "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AurralColors.Subtle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (playing) AurralColors.Brand else if (track.isPlayable) AurralColors.Text else AurralColors.Tertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (focused) Modifier.basicMarquee() else Modifier,
-                )
-                val secondLine = listOfNotNull(track.artist, track.album.takeIf { showAlbum }).joinToString(" · ")
-                Text(secondLine, style = MaterialTheme.typography.bodySmall, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Save is centred 97 from the row's right edge, More 41.
+        Box(Modifier.width(120.dp).fillMaxHeight()) {
+            val saveAt = Modifier.align(Alignment.CenterStart).offset(x = 5.dp)
+            if (here && onSave != null && track.favoriteId != null) SaveButton(saved, onSave, saveAt)
+            else if (saved) Box(saveAt.size(36.dp), contentAlignment = Alignment.Center) { SavedMark() }
+            if (here && onMore != null) {
+                RoundButton(Icons.More, "More", onMore, Modifier.align(Alignment.CenterEnd).offset(x = (-23).dp), size = 36.dp, iconSize = 18.dp, container = Color.Transparent)
             }
-            if (status != null) {
-                Text(status, style = MaterialTheme.typography.labelMedium, color = AurralColors.Warning, modifier = Modifier.padding(horizontal = 12.dp))
-            } else if (track.isPreview && track.isPlayable) {
-                Text("Preview", style = MaterialTheme.typography.labelMedium, color = AurralColors.Tertiary, modifier = Modifier.padding(horizontal = 12.dp))
-            }
-            if (track.favoriteId in favorites) {
-                Icon(Icons.Favorite, "Favorite", tint = AurralColors.Brand, modifier = Modifier.padding(horizontal = 8.dp).size(18.dp))
-            }
-            Text(
-                formatDuration(track.durationMs).takeIf { track.durationMs != null } ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                color = AurralColors.Subtle,
-                modifier = Modifier.width(56.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            )
         }
     }
 }
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(top = 18.dp, bottom = 6.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = modifier.padding(top = 16.dp, bottom = 6.dp))
 }
 
-/** Space above a screen's title: little, to leave the room to what's below. */
-val TitleTop = 18.dp
-
-/** A screen's name, centred at the top. */
+/** A page's name, at the left under the top bar. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.headlineSmall,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = 2.dp),
-    )
+    Text(text, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.fillMaxWidth())
 }
-
-/** Tab text that stays readable on the tab showing while focus is elsewhere: the default is black on dark. */
-@Composable
-fun tabColors() = TabDefaults.pillIndicatorTabColors(selectedContentColor = AurralColors.Text)
-
-/** Whether the buttons here are the smaller kind unless they say otherwise, as where many share a line. */
-val LocalCompactButtons = compositionLocalOf { false }

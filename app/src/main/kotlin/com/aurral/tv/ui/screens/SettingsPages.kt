@@ -62,7 +62,7 @@ fun SettingsPageScreen(route: Route.SettingsPage) {
     }
 }
 
-private val FieldWidth = Modifier.widthIn(max = 900.dp).fillMaxWidth()
+private val FieldWidth = Modifier.widthIn(max = SettingsWidth).fillMaxWidth()
 
 // ------------------------------------------------------------------ account
 

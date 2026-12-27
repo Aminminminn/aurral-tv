@@ -1,35 +1,31 @@
 package com.aurral.tv.ui.screens
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.aurral.tv.core.BrowseCategory
 import com.aurral.tv.core.CatalogAlbum
 import com.aurral.tv.core.CatalogArtist
 import com.aurral.tv.core.CatalogSearch
+import com.aurral.tv.core.Genre
 import com.aurral.tv.core.LibrarySearch
 import com.aurral.tv.core.LibrarySearchAlbum
 import com.aurral.tv.core.LibrarySearchArtist
@@ -39,24 +35,10 @@ import com.aurral.tv.core.VoiceRequest
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.friendly
-import com.aurral.tv.ui.AurralColors
-import com.aurral.tv.ui.Icons
-import com.aurral.tv.ui.LocalApi
-import com.aurral.tv.ui.LocalApp
-import com.aurral.tv.ui.LocalNavigator
-import com.aurral.tv.ui.LocalSession
-import com.aurral.tv.ui.components.ActionButton
-import com.aurral.tv.ui.components.EmptyView
-import com.aurral.tv.ui.components.Loading
-import com.aurral.tv.ui.components.MediaCard
-import com.aurral.tv.ui.components.ScreenPadding
-import com.aurral.tv.ui.components.Shelf
-import com.aurral.tv.ui.components.UnderHeading
-import com.aurral.tv.ui.components.TextInput
-import com.aurral.tv.ui.components.TrackRow
-import com.aurral.tv.ui.components.rememberVoiceInput
+import com.aurral.tv.data.query
+import com.aurral.tv.ui.*
+import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.nav.Route
-import com.aurral.tv.ui.rememberActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -76,6 +58,7 @@ private data class Results(
     val newArtists: List<CatalogArtist>,
     val newAlbums: List<CatalogAlbum>,
     val newTracks: List<Track>,
+    val best: Best?,
     /** False while only the Library has answered. */
     val complete: Boolean,
     val catalogFailed: Boolean,
@@ -87,15 +70,46 @@ private data class Results(
             newArtists.isEmpty() && newAlbums.isEmpty() && newTracks.isEmpty()
 }
 
+/** What in the Library is most like what was typed. */
+private sealed interface Best {
+    data class OfArtist(val artist: LibrarySearchArtist) : Best
+    data class OfAlbum(val album: LibrarySearchAlbum) : Best
+    data class OfSong(val track: Track) : Best
+    data class OfPlaylist(val playlist: LibrarySearchPlaylist) : Best
+}
+
+/** The name that is the query, else one that starts with it, else one with a word that does; an artist before an album before a song. */
+private fun bestMatch(query: String, artists: List<LibrarySearchArtist>, albums: List<LibrarySearchAlbum>, songs: List<Track>, playlists: List<LibrarySearchPlaylist>): Best? {
+    val asked = plain(query)
+    if (asked.isEmpty()) return null
+    fun score(name: String): Int = plain(name).let {
+        when {
+            it == asked -> 0
+            it.startsWith(asked) -> 1
+            it.contains(" $asked") -> 2
+            it.contains(asked) -> 3
+            else -> 9
+        }
+    }
+    val all = artists.map { Best.OfArtist(it) to score(it.name) } + albums.map { Best.OfAlbum(it) to score(it.title) } +
+        songs.map { Best.OfSong(it) to score(it.title) } + playlists.map { Best.OfPlaylist(it) to score(it.name) }
+    return all.filter { it.second < 9 }.minByOrNull { it.second }?.first
+}
+
+/** Without case or accents, as the server compares names. */
+private fun plain(text: String) = java.text.Normalizer.normalize(text.trim().lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
 /** Sorts the answers off the main thread, once, so drawing the screen only reads them. */
 private suspend fun resultsOf(query: String, library: LibrarySearch?, catalog: CatalogSearch?, complete: Boolean, error: String? = null): Results =
     withContext(Dispatchers.Default) {
         val found = catalog?.takeIf { it.status != "unavailable" }
         val ownedArtists = library?.artists.orEmpty()
         val ownedNames = ownedArtists.mapTo(HashSet()) { it.name.lowercase() }
+        val songs = library?.tracks.orEmpty().map { it.toTrack() }
         Results(
             query = query,
-            libraryTracks = library?.tracks.orEmpty().map { it.toTrack() },
+            best = bestMatch(query, ownedArtists, library?.albums.orEmpty(), songs, library?.playlists.orEmpty()),
+            libraryTracks = songs,
             ownedArtists = ownedArtists,
             ownedAlbums = library?.albums.orEmpty(),
             playlists = library?.playlists.orEmpty(),
@@ -114,7 +128,6 @@ fun SearchScreen() {
     val app = LocalApp.current
     val api = LocalApi.current
     val nav = LocalNavigator.current
-    val session = LocalSession.current
     val actions = rememberActions()
     // Read only by the field, so typing doesn't redraw the results.
     val text = rememberSaveable { mutableStateOf("") }
@@ -122,8 +135,6 @@ fun SearchScreen() {
     // Coming back from an album shows the results at once while they refresh.
     var results by remember { mutableStateOf(app.cache.get<Results>(cacheKey(text.value.trim()))?.first) }
     var searching by remember { mutableStateOf(false) }
-    val field = remember { FocusRequester() }
-    val mic = remember { FocusRequester() }
 
     // The Library is searched on every character. The wider catalog, which asks
     // a service on the internet, waits for a moment's pause.
@@ -181,9 +192,6 @@ fun SearchScreen() {
         val request = VoiceRequest.parse(said)
         if (request != null) app.voiceRequest.value = request else text.value = said
     }
-    LaunchedEffect(Unit) {
-        if (text.value.isEmpty()) runCatching { (if (speak != null) mic else field).requestFocus() }
-    }
     // A spoken request that matched nothing is searched for instead.
     LaunchedEffect(Unit) {
         app.searchFor.filterNotNull().collect {
@@ -192,151 +200,214 @@ fun SearchScreen() {
         }
     }
 
+    val genres = query("library/genres", staleMs = 10 * 60_000) { api -> api.library("genres", pageSize = 100).genres.sortedByDescending { it.tracks } }
+    val shelf = query("browse/shelf", staleMs = 10 * 60_000) { it.browseShelf() }
+
     val r = results
-    // Nothing to show so far, but the search isn't over.
-    val waiting = r == null || (!r.complete && r.isEmpty)
-    val libraryTracks = r?.libraryTracks.orEmpty()
-    val ownedArtists = r?.ownedArtists.orEmpty()
-    val ownedAlbums = r?.ownedAlbums.orEmpty()
-    val playlists = r?.playlists.orEmpty()
-    val newArtists = r?.newArtists.orEmpty()
-    val newAlbums = r?.newAlbums.orEmpty()
-    val newTracks = r?.newTracks.orEmpty()
-
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 28.dp, bottom = 48.dp)) {
-        item("field") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), verticalAlignment = Alignment.CenterVertically) {
-                if (speak != null) {
-                    ActionButton(null, Icons.Mic, speak::press, Modifier.focusRequester(mic), emphasized = true, focusKey = "search:mic")
-                    Spacer(Modifier.width(16.dp))
-                }
-                TextInput(
-                    value = if (speak?.listening == true) speak.heard else text.value,
-                    onValueChange = { text.value = it },
-                    placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "Songs, albums, artists, playlists",
-                    imeAction = ImeAction.Search,
-                    focusRequester = field,
-                    leading = Icons.Search,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        when {
-            waiting && searching -> item("loading") { Loading(Modifier.padding(32.dp), "Searching…") }
-            waiting -> item("hint") {
-                EmptyView(
-                    "Search Aurral",
-                    "Your Library first, then everything Aurral can find for you." +
-                        if (session.user?.canRequest == true) " Long-press a song or open an album to add it." else "",
-                    Modifier.padding(top = 48.dp),
-                )
-            }
-            r.error != null && r.catalogFailed -> item("error") { EmptyView("Search didn't work", r.error, Modifier.padding(top = 48.dp)) }
-            r.complete && r.isEmpty -> item("none") { EmptyView("Nothing found for “${r.query}”", modifier = Modifier.padding(top = 48.dp)) }
-        }
-
-        if (libraryTracks.isNotEmpty()) {
-            itemsIndexed(libraryTracks.take(8), key = { _, t -> "s:${t.key}" }, contentType = { i, _ -> if (i == 0) "song-first" else "song" }) { index, track ->
-                UnderHeading(if (index == 0) "Songs in your Library" else null) { Box(Modifier.padding(start = ScreenPadding - 14.dp, end = ScreenPadding)) {
-                    TrackRow(
-                        track,
-                        onClick = { actions.play(libraryTracks, index) },
-                        onLongClick = { actions.trackMenu(track, libraryTracks, index) },
-                        showAlbum = true,
-                        focusKey = "search:song:${track.key}",
+    val state = rememberLazyListState()
+    // Another search starts at the top of its results.
+    LaunchedEffect(r?.query) { state.scrollToItem(0) }
+    PinnedScrolling(SectionTop) {
+        LazyColumn(
+            Modifier.padding(top = BarBottom).fillMaxSize().fadeTop(20.dp) { state.canScrollBackward },
+            state = state,
+            contentPadding = PaddingValues(bottom = 60.dp),
+        ) {
+            item("field") {
+                Row(Modifier.height(SectionTop).padding(start = ScreenPadding, top = 40.dp, bottom = 23.dp).width(866.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (speak != null) {
+                        RoundButton(Icons.Mic, "Search by voice", speak::press, container = Color.White, tint = Color.Black, focusKey = "search:mic")
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    TextInput(
+                        value = if (speak?.listening == true) speak.heard else text.value,
+                        onValueChange = { text.value = it },
+                        placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "What do you want to listen to?",
+                        imeAction = ImeAction.Search,
+                        leading = Icons.Search,
+                        keyboardOnFocus = false,
+                        focusKey = "search:field",
+                        primary = true,
+                        modifier = Modifier.weight(1f),
                     )
-                } }
-            }
-        }
-        if (ownedArtists.isNotEmpty() || newArtists.isNotEmpty()) {
-            item("artists", contentType = "shelf") {
-                Shelf("Artists") {
-                    items(ownedArtists, key = { "own:${it.id}:${it.libraryId}" }) { artist ->
-                        MediaCard(
-                            title = artist.name,
-                            subtitle = "In your Library",
-                            artwork = artist.image,
-                            round = true,
-                            onClick = {
-                                nav.push(Route.Artist(libraryId = artist.libraryId.ifBlank { null }, mbid = artist.id.takeIf { artist.hasMbid }, name = artist.name))
-                            },
-                            focusKey = "search:artist:${artist.id}",
-                        )
-                    }
-                    items(newArtists, key = { "cat:${it.id}" }) { artist ->
-                        CatalogArtistCard(artist.id, artist.name, artist.image, artist.disambiguation, "search:catartist:${artist.id}")
-                    }
                 }
             }
-        }
-        if (ownedAlbums.isNotEmpty() || newAlbums.isNotEmpty()) {
-            item("albums", contentType = "shelf") {
-                Shelf("Albums") {
-                    items(ownedAlbums, key = { "own:${it.libraryId}" }) { album ->
-                        MediaCard(
-                            title = album.title,
-                            subtitle = album.artistName,
-                            artwork = album.coverUrl,
-                            onClick = { nav.push(Route.Album(albumId = album.libraryId, title = album.title, artist = album.artistName)) },
-                            onLongClick = {
-                                actions.collectionMenu(album.title, load = { api -> api.albumTracks(album.libraryId).map { it.toTrack(albumId = album.libraryId) } })
-                            },
-                            focusKey = "search:album:${album.libraryId}",
-                        )
-                    }
-                    items(newAlbums, key = { "cat:${it.id}" }) { album ->
-                        val mbid = album.id!!
-                        MediaCard(
-                            title = album.title,
-                            subtitle = listOfNotNull(album.artistName, album.releaseDate?.take(4)).joinToString(" · "),
-                            artwork = album.coverUrl ?: releaseGroupCoverPath(mbid, album.artistName, album.title),
-                            onClick = {
-                                nav.push(Route.Album(releaseGroupMbid = mbid, title = album.title, artist = album.artistName, artistMbid = album.artistMbid))
-                            },
-                            focusKey = "search:catalbum:$mbid",
-                        )
-                    }
-                }
+            when {
+                r == null && !searching -> browseAll(genres.data.orEmpty(), shelf.data?.categories.orEmpty())
+                r == null || (!r.complete && r.isEmpty) -> item("loading") { Loading(Modifier.height(200.dp), "Searching…", holdFocus = false) }
+                r.error != null && r.catalogFailed -> item("error") { EmptyView("Search didn't work", r.error) }
+                r.isEmpty -> item("none") { EmptyView("Nothing found for “${r.query}”", "Check the spelling, or try fewer words.") }
+                else -> found(r, actions, nav)
             }
-        }
-        if (playlists.isNotEmpty()) {
-            item("playlists", contentType = "shelf") {
-                Shelf("Playlists") {
-                    items(playlists, key = { it.id }) { playlist ->
-                        MediaCard(
-                            title = playlist.name,
-                            subtitle = playlist.trackCount?.let { songCount(it) },
-                            artwork = "/api/playlists/artwork/${playlist.id}",
-                            placeholder = Icons.Playlists,
-                            onClick = { nav.push(Route.Playlist(playlist.id, playlist.name, isFlow = playlist.sourceFlowId != null)) },
-                            focusKey = "search:playlist:${playlist.id}",
-                        )
-                    }
-                }
-            }
-        }
-        if (newTracks.isNotEmpty()) {
-            itemsIndexed(newTracks.take(8), key = { _, t -> "c:${t.key}" }, contentType = { i, _ -> if (i == 0) "song-first" else "song" }) { index, track ->
-                UnderHeading(if (index == 0) "More songs" else null) { Box(Modifier.padding(start = ScreenPadding - 14.dp, end = ScreenPadding)) {
-                    TrackRow(
-                        track,
-                        onClick = { actions.trackMenu(track) },
-                        onLongClick = { actions.trackMenu(track) },
-                        showAlbum = true,
-                        focusKey = "search:catsong:${track.key}",
-                        status = "Not in Library",
+            if (r?.catalogUnavailable == true) {
+                item("offline") {
+                    Text(
+                        "Aurral's metadata service is unreachable, so only your Library was searched.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AurralColors.Subtle,
+                        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 14.dp),
                     )
-                } }
+                }
             }
         }
-        if (r?.catalogUnavailable == true) {
-            item("offline") {
-                Text(
-                    "Aurral's metadata service is unreachable, so only your Library was searched.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AurralColors.Tertiary,
-                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 16.dp),
+    }
+}
+
+/** Where a section in focus stops, under the search field as it stands at the top, and the height of its heading. */
+private val SectionTop = 103.dp
+private val Heading = 41.dp
+
+@Composable
+private fun SectionHeading(text: String) = Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.height(Heading).padding(start = ScreenPadding, top = 0.dp))
+
+/** Before anything is typed: the Library's genres, then Aurral's moods and charts, as colored tiles, four to a row. */
+private fun LazyListScope.browseAll(genres: List<Genre>, categories: List<BrowseCategory>) {
+    val tiles = genres.take(12).map { BrowseTile(it.name, null, Route.Genre(it.name)) } +
+        categories.filter { it.playlists.isNotEmpty() }.map { category ->
+            BrowseTile(category.name, category.playlists.firstNotNullOfOrNull { it.artworkUrl }, Route.Category(category.id, category.name))
+        }
+    if (tiles.isEmpty()) {
+        item("hint") { EmptyView("Search Aurral", "Your Library first, then everything Aurral can find for you.") }
+        return
+    }
+    itemsIndexed(tiles.chunked(4), key = { index, _ -> "tiles:$index" }, contentType = { _, _ -> "tiles" }) { index, row ->
+        Column {
+            if (index == 0) SectionHeading("Browse all")
+            // Every row stops where the first does, under the heading.
+            Row(Modifier.wholeSection(above = Heading).padding(start = 56.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                row.forEach { Tile(it) }
+            }
+        }
+    }
+}
+
+private class BrowseTile(val name: String, val artwork: String?, val route: Route)
+
+private val TileColors = listOf(0xFFE8115B, 0xFF006450, 0xFF1E3264, 0xFF8D67AB, 0xFFB95D07, 0xFF608108, 0xFF8C1932, 0xFF477D95, 0xFF148A08, 0xFF0D73EC, 0xFFDC148C, 0xFF777777).map { Color(it) }
+
+@Composable
+private fun Tile(tile: BrowseTile) {
+    val nav = LocalNavigator.current
+    val shape = RoundedCornerShape(4.dp)
+    Pressable({ nav.push(tile.route) }, Modifier.size(201.dp, 104.dp), focusKey = "tile:${tile.name}") { focused ->
+        // The same name always has the same color.
+        val color = TileColors[Math.floorMod(tile.name.lowercase().hashCode(), TileColors.size)]
+        Box(Modifier.fillMaxSize().focusRing(focused, 4.dp).clip(shape).background(color)) {
+            if (tile.artwork != null) {
+                Artwork(tile.artwork, Modifier.align(Alignment.BottomEnd).offset(12.dp, 8.dp).size(72.dp).graphicsLayer { rotationZ = 25f }, sizeHint = 72.dp, placeholder = Icons.Playlists)
+            }
+            Text(tile.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, top = 9.dp).width(130.dp))
+        }
+    }
+}
+
+private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv.ui.nav.Navigator) {
+    if (r.best != null) item("best", "best") { BestMatch(r.best, r.libraryTracks) }
+    songs("Songs", "search:song", r.libraryTracks.take(5), onPlay = { actions.play(r.libraryTracks, it) }, onMore = { actions.trackMenu(r.libraryTracks[it], r.libraryTracks, it) }, actions)
+    if (r.ownedArtists.isNotEmpty() || r.newArtists.isNotEmpty()) {
+        item("artists", "shelf") {
+            Shelf("Artists") {
+                items(r.ownedArtists, key = { "own:${it.id}:${it.libraryId}" }) { artist ->
+                    MediaCard(artist.name, "In your Library", artist.image, { nav.push(artist.route()) }, round = true, focusKey = "search:artist:${artist.id}")
+                }
+                items(r.newArtists, key = { "cat:${it.id}" }) { artist ->
+                    CatalogArtistCard(artist.id, artist.name, artist.image, artist.disambiguation, "search:catartist:${artist.id}")
+                }
+            }
+        }
+    }
+    if (r.ownedAlbums.isNotEmpty() || r.newAlbums.isNotEmpty()) {
+        item("albums", "shelf") {
+            Shelf("Albums") {
+                items(r.ownedAlbums, key = { "own:${it.libraryId}" }) { album ->
+                    MediaCard(
+                        album.title, album.artistName, album.coverUrl, { nav.push(album.route()) },
+                        onLongClick = {
+                            actions.collectionMenu(album.title, load = { api -> api.albumTracks(album.libraryId).map { it.toTrack(albumId = album.libraryId) } })
+                        },
+                        focusKey = "search:album:${album.libraryId}",
+                    )
+                }
+                items(r.newAlbums, key = { "cat:${it.id}" }) { album ->
+                    val mbid = album.id!!
+                    MediaCard(
+                        album.title,
+                        facts("Not in Library", album.artistName),
+                        album.coverUrl ?: releaseGroupCoverPath(mbid, album.artistName, album.title),
+                        { nav.push(Route.Album(releaseGroupMbid = mbid, title = album.title, artist = album.artistName, artistMbid = album.artistMbid)) },
+                        focusKey = "search:catalbum:$mbid",
+                    )
+                }
+            }
+        }
+    }
+    if (r.playlists.isNotEmpty()) {
+        item("playlists", "shelf") {
+            Shelf("Playlists") {
+                items(r.playlists, key = { it.id }) { playlist ->
+                    MediaCard(
+                        playlist.name, playlist.trackCount?.let { songCount(it) }, playlist.artwork(), { nav.push(playlist.route()) },
+                        placeholder = Icons.Playlists, focusKey = "search:playlist:${playlist.id}",
+                    )
+                }
+            }
+        }
+    }
+    val more = r.newTracks.take(5)
+    songs("More songs", "search:catsong", more, onPlay = { actions.trackMenu(more[it]) }, onMore = { actions.trackMenu(more[it]) }, actions, "Not in Library")
+}
+
+private fun LibrarySearchArtist.route() = Route.Artist(libraryId = libraryId.ifBlank { null }, mbid = id.takeIf { hasMbid }, name = name)
+private fun LibrarySearchAlbum.route() = Route.Album(albumId = libraryId, title = title, artist = artistName)
+private fun LibrarySearchPlaylist.route() = Route.Playlist(id, name, isFlow = sourceFlowId != null)
+private fun LibrarySearchPlaylist.artwork() = "/api/playlists/artwork/$id"
+
+private fun LazyListScope.songs(title: String, keyPrefix: String, tracks: List<Track>, onPlay: (Int) -> Unit, onMore: (Int) -> Unit, actions: Actions, status: String? = null) {
+    itemsIndexed(tracks, key = { _, track -> "$keyPrefix:${track.key}" }, contentType = { index, _ -> if (index == 0) "song-first" else "song" }) { index, track ->
+        Column {
+            if (index == 0) SectionHeading(title)
+            Box(Modifier.wholeSection(above = Heading).padding(start = ScreenPadding, bottom = if (index == tracks.lastIndex) 24.dp else 12.dp).width(854.dp)) {
+                TrackRow(
+                    track, onClick = { onPlay(index) }, onMore = { onMore(index) }, onSave = { actions.toggleFavorite(track.favoriteId, track.title) },
+                    showAlbum = true, focusKey = "$keyPrefix:${track.key}", status = status,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BestMatch(best: Best, songs: List<Track>) {
+    val nav = LocalNavigator.current
+    val actions = rememberActions()
+    val round = best is Best.OfArtist
+    val (title, about, artwork) = when (best) {
+        is Best.OfArtist -> Triple(best.artist.name, "Artist", best.artist.image)
+        is Best.OfAlbum -> Triple(best.album.title, facts("Album", best.album.artistName), best.album.coverUrl)
+        is Best.OfSong -> Triple(best.track.title, facts("Song", best.track.artist), best.track.artworkUrl)
+        is Best.OfPlaylist -> Triple(best.playlist.name, "Playlist", best.playlist.artwork())
+    }
+    Column(Modifier.wholeSection().padding(bottom = 24.dp)) {
+        SectionHeading("Best match")
+        Pressable(
+            {
+                when (best) {
+                    is Best.OfArtist -> nav.push(best.artist.route())
+                    is Best.OfAlbum -> nav.push(best.album.route())
+                    is Best.OfSong -> actions.play(songs, songs.indexOf(best.track).coerceAtLeast(0))
+                    is Best.OfPlaylist -> nav.push(best.playlist.route())
+                }
+            },
+            Modifier.padding(start = ScreenPadding).size(418.dp, 84.dp),
+            onLongClick = if (best is Best.OfSong) ({ actions.trackMenu(best.track) }) else null,
+            focusKey = "search:best",
+        ) { focused ->
+            Row(Modifier.fillMaxSize().focusRing(focused, 4.dp).clip(RoundedCornerShape(4.dp)).background(AurralColors.Surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(artwork, Modifier.size(64.dp), sizeHint = 64.dp, placeholder = if (round) Icons.Person else Icons.Album, shape = if (round) CircleShape else androidx.compose.ui.graphics.RectangleShape)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(about, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -22,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.aurral.tv.aurralApp
 
-private const val NEEDS_MICROPHONE = "Voice search needs the microphone. You can allow it in the TV's settings for Aurral TV."
+private const val NEEDS_MICROPHONE = "Voice search needs the microphone. You can allow it in the TV's settings for Aurral."
 
 /** Listening for a spoken search, with what's been heard so far. */
 @Stable

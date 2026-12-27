@@ -3,17 +3,20 @@ package com.aurral.tv.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.aurral.tv.core.BrowsePlaylistSummary
+import com.aurral.tv.core.Flow
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibArtist
 import com.aurral.tv.core.RadioArtist
+import com.aurral.tv.core.StaticPlaylist
 import com.aurral.tv.core.artistImagePath
 import com.aurral.tv.core.favoriteEntityId
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.ui.Icons
 import com.aurral.tv.ui.LocalApi
 import com.aurral.tv.ui.LocalNavigator
+import com.aurral.tv.ui.components.CardSize
+import com.aurral.tv.ui.components.HeroInfo
 import com.aurral.tv.ui.components.MediaCard
 import com.aurral.tv.ui.components.MenuItem
 import com.aurral.tv.ui.nav.Route
@@ -26,7 +29,7 @@ fun AlbumCard(
     focusKey: String,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
-    width: Dp = 180.dp,
+    width: Dp = CardSize,
     showArtist: Boolean = true,
     artistMbid: String? = null,
 ) {
@@ -63,6 +66,7 @@ fun AlbumCard(
                 ),
             )
         },
+        hero = HeroInfo(album.displayTitle, facts("Album", album.albumArtist, album.year), songCount(album.trackCount).takeIf { album.trackCount > 0 }, album.coverUrl),
         focusKey = focusKey,
         primary = primary,
         width = width,
@@ -71,7 +75,7 @@ fun AlbumCard(
 }
 
 @Composable
-fun LibArtistCard(artist: LibArtist, focusKey: String, modifier: Modifier = Modifier, primary: Boolean = false, width: Dp = 180.dp) {
+fun LibArtistCard(artist: LibArtist, focusKey: String, modifier: Modifier = Modifier, primary: Boolean = false, width: Dp = CardSize) {
     val nav = LocalNavigator.current
     val actions = rememberActions()
     MediaCard(
@@ -113,6 +117,7 @@ fun CatalogArtistCard(mbid: String, name: String, image: String?, subtitle: Stri
         artwork = image ?: artistImagePath(mbid),
         round = true,
         onClick = { nav.push(Route.Artist(mbid = mbid, name = name)) },
+        hero = HeroInfo(name, facts("Artist", subtitle), artwork = image ?: artistImagePath(mbid)),
         focusKey = focusKey,
         modifier = modifier,
     )
@@ -127,8 +132,52 @@ fun BrowsePlaylistCard(playlist: BrowsePlaylistSummary, focusKey: String, modifi
         artwork = playlist.artworkUrl,
         placeholder = Icons.Playlists,
         onClick = { nav.push(Route.BrowsePlaylist(playlist.provider, playlist.id, playlist.name, playlist.artworkUrl)) },
+        hero = HeroInfo(playlist.name, facts("Playlist", playlist.curator, songCount(playlist.trackCount).takeIf { playlist.trackCount > 0 }), playlist.description, playlist.artworkUrl),
         focusKey = focusKey,
         primary = primary,
         modifier = modifier,
     )
 }
+
+/** One of the user's playlists. Holding OK offers what can be done with it. */
+@Composable
+fun PlaylistCard(playlist: StaticPlaylist, focusKey: String, modifier: Modifier = Modifier, primary: Boolean = false) {
+    val nav = LocalNavigator.current
+    val actions = rememberActions()
+    val artwork = LocalApi.current.flowArtworkPath(playlist.id, playlist.artworkRevision)
+    val about = facts("Playlist", playlist.ownerUsername, songCount(playlist.trackCount))
+    MediaCard(
+        title = playlist.name,
+        subtitle = about,
+        artwork = artwork,
+        placeholder = Icons.Playlists,
+        onClick = { nav.push(Route.Playlist(playlist.id, playlist.name, isFlow = false)) },
+        onLongClick = { actions.playlistMenu(playlist) },
+        hero = HeroInfo(playlist.name, about, artwork = artwork),
+        focusKey = focusKey,
+        primary = primary,
+        modifier = modifier,
+    )
+}
+
+/** A playlist Aurral keeps filling by itself. */
+@Composable
+fun FlowCard(flow: Flow, focusKey: String, modifier: Modifier = Modifier, primary: Boolean = false) {
+    val nav = LocalNavigator.current
+    val artwork = LocalApi.current.flowArtworkPath(flow.id, flow.artworkRevision)
+    val about = if (flow.enabled) "Flow" else "Flow • paused"
+    MediaCard(
+        title = flow.name,
+        subtitle = about,
+        artwork = artwork,
+        placeholder = Icons.Playlists,
+        onClick = { nav.push(Route.Playlist(flow.id, flow.name, isFlow = true)) },
+        hero = HeroInfo(flow.name, about, "Aurral fills it with new music by itself.", artwork),
+        focusKey = focusKey,
+        primary = primary,
+        modifier = modifier,
+    )
+}
+
+/** "Album • 2026 • 12 songs", without whatever isn't known. */
+internal fun facts(vararg parts: String?): String = parts.filterNot { it.isNullOrBlank() }.joinToString(" • ")

@@ -2,6 +2,8 @@ package com.aurral.tv.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.view.KeyEvent
+import androidx.core.content.IntentCompat
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -111,6 +113,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        if (Silence.on) made.volume = 0f
         made.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
                 val label = outputLabel(audioTrackConfig)
@@ -180,6 +183,18 @@ class PlaybackService : MediaSessionService() {
                 .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_COMMANDS)
                 .setAvailablePlayerCommands(commands)
                 .build()
+        }
+
+        /** A Fire TV remote has no Next or Previous: its fast forward and rewind do that, in the app and out of it. */
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+            val event = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+            val move: (Player) -> Unit = when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> Player::seekToNext
+                KeyEvent.KEYCODE_MEDIA_REWIND -> Player::seekToPrevious
+                else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) move(session.player)
+            return true
         }
 
         /** Items from the app's controller arrive without their URI; rebuild them for the current server. Others are dropped. */

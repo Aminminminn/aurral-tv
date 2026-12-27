@@ -217,6 +217,9 @@ fun releaseGroupCoverPath(mbid: String, artist: String? = null, title: String? =
 fun artistImagePath(mbid: String, width: Int = 512): String =
     "/api/artists/${urlSegment(mbid)}/image?w=$width"
 
+/** A Library artist's picture. 404 when there is none. */
+fun libraryArtistCoverPath(artistId: String): String = "/api/library/artists/${urlSegment(artistId)}/cover"
+
 /** A song found in the catalogue: nothing to play, but it can be requested or opened. */
 fun CatalogTrack.toTrack(): Track = Track(
     key = "cat:$id",

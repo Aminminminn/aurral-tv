@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import com.aurral.tv.ui.AurralColors
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -57,112 +58,63 @@ fun MotionIn(key: Any?, modifier: Modifier = Modifier, offset: Dp = 0.dp, conten
     Box(modifier.motionIn(key, offset)) { content() }
 }
 
+/** Keeps whatever has focus with its leading edge [pin] pixels from the start of the list, which moves under it. */
+@OptIn(ExperimentalFoundationApi::class)
+private class Pinned(private val pin: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - pin
+}
+
 /**
- * Scrolling for a page with buttons over a list, such as an album: an item that is
- * already wholly on screen doesn't scroll the page. Android TV's usual rule moves
- * every focused item to a third of the way down, which bounced the page as focus
- * went along the header's buttons.
+ * Scrolling the way Spotify's TV app does it: what has focus stays put, [pin]
+ * from the start of the list in [content], and the rest moves past it. Near
+ * the ends, where the list can't move further, focus moves instead.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private object StillWhenVisible : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val trailing = offset + size
-        if (offset >= 0f && trailing <= containerSize) return 0f
-        if (size >= containerSize) return offset
-        // Otherwise just far enough to bring it on, with some room past it to see what's next.
-        val margin = containerSize * 0.15f
-        return if (offset < 0f) offset - margin else trailing - containerSize + margin
-    }
+@Composable
+fun PinnedScrolling(pin: Dp, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val spec = remember(pin, density) { Pinned(with(density) { pin.toPx() }) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/** Has the row in focus stay in the middle of its list, once the list can move. */
+@OptIn(ExperimentalFoundationApi::class)
+internal object InTheMiddle : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset + size / 2 - containerSize / 2
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun StillWhenVisibleScrolling(content: @Composable () -> Unit) {
-    // Rows of cards inside keep the scrolling they had: see [Shelf].
-    val outer = LocalBringIntoViewSpec.current
-    CompositionLocalProvider(LocalBringIntoViewSpec provides StillWhenVisible, LocalRowScrolling provides outer, content = content)
-}
-
-/** The scrolling a page had before [StillWhenVisibleScrolling], for the rows of cards inside it. */
-@OptIn(ExperimentalFoundationApi::class)
-val LocalRowScrolling = androidx.compose.runtime.staticCompositionLocalOf<BringIntoViewSpec?> { null }
-
-/**
- * Scrolling for a page of sections, such as an artist's: the section focus moves
- * into rises to just under the top of the screen, heading and all, rather than
- * stopping wherever it first fits. Each section is marked with [wholeSection];
- * the page's first section can't rise past the top, so it sits where it starts.
- */
-@OptIn(ExperimentalFoundationApi::class)
-private object SectionAtTop : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        offset - containerSize * SectionTopGap
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun SectionAtTopScrolling(content: @Composable () -> Unit) {
-    // Rows of cards inside keep the scrolling they had: see [Shelf].
-    val outer = LocalBringIntoViewSpec.current
-    CompositionLocalProvider(LocalBringIntoViewSpec provides SectionAtTop, LocalRowScrolling provides outer, content = content)
-}
+fun CentredScrolling(content: @Composable () -> Unit) = CompositionLocalProvider(LocalBringIntoViewSpec provides InTheMiddle, content = content)
 
 /**
  * Turns a request from anything inside to come on screen, such as a focused
  * card or button, into one for the whole of this section, so the page moves
- * by sections under [SectionAtTopScrolling].
+ * by sections under [PinnedScrolling]. [above] is room for a heading that
+ * isn't inside it, so it stops at the same height as one that is.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Modifier.wholeSection(): Modifier {
-    val bounds = remember { floatArrayOf(0f, 0f) }
+fun Modifier.wholeSection(above: Dp = 0.dp): Modifier {
+    val bounds = remember { floatArrayOf(0f, 0f, 0f) }
+    bounds[2] = with(LocalDensity.current) { above.toPx() }
     val responder = remember {
         object : BringIntoViewResponder {
-            override fun calculateRectForParent(localRect: Rect) = Rect(0f, 0f, bounds[0], bounds[1])
+            override fun calculateRectForParent(localRect: Rect) = Rect(0f, -bounds[2], bounds[0], bounds[1])
             override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
         }
     }
     return onSizeChanged { bounds[0] = it.width.toFloat(); bounds[1] = it.height.toFloat() }.bringIntoViewResponder(responder)
 }
 
-/** How far below the top of the screen a section stops under [SectionAtTopScrolling], as a share of the list's height. */
-private const val SectionTopGap = 0.05f
-
 /**
- * Fades the list out in the strip above the section in focus, so the bottom of
- * the section before it doesn't peek out over the heading. The list is erased
- * there rather than painted over, so whatever is behind the page, such as the
- * playing cover's colors, shows through. Only once the list has scrolled, so a
- * page title at the very top stays as it is and the page needs no extra layer.
+ * Has a list fade into the page's color over its top [height] while [active],
+ * so what scrolls out melts away under the top bar instead of stopping at a
+ * hard line. Painted over the list, which costs a TV far less than erasing it.
  */
-fun Modifier.coverAboveSection(state: LazyListState): Modifier = this
-    .graphicsLayer { compositingStrategy = if (state.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-    .drawWithContent {
-        drawContent()
-        if (!state.canScrollBackward) return@drawWithContent
-        val gap = size.height * SectionTopGap
-        drawRect(
-            Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent, endY = gap),
-            size = Size(size.width, gap),
-            blendMode = BlendMode.DstOut,
-        )
-    }
-
-/**
- * Fades what this draws out over its top [height] while [active], so a list
- * scrolled under the top of its space melts away instead of stopping at a hard
- * line. Like [coverAboveSection] it erases rather than paints, so the page's
- * background shows through, and needs no extra layer while inactive.
- */
-fun Modifier.fadeTopEdge(active: () -> Boolean, height: Dp): Modifier = this
-    .graphicsLayer { compositingStrategy = if (active()) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-    .drawWithContent {
-        drawContent()
-        if (!active()) return@drawWithContent
-        val fade = height.toPx()
-        drawRect(
-            Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, endY = fade),
-            size = Size(size.width, fade),
-            blendMode = BlendMode.DstOut,
-        )
-    }
+fun Modifier.fadeTop(height: Dp, active: () -> Boolean): Modifier = drawWithContent {
+    drawContent()
+    if (!active()) return@drawWithContent
+    val fade = height.toPx()
+    drawRect(Brush.verticalGradient(0f to AurralColors.Background, 1f to AurralColors.Background.copy(alpha = 0f), endY = fade), size = Size(size.width, fade))
+}

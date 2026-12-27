@@ -128,8 +128,12 @@ val LocalFocusReturn = staticCompositionLocalOf<FocusReturn?> { null }
 
 /** Gives a screen its own focus memory, saved with the screen's state. */
 @Composable
-fun FocusScreen(content: @Composable () -> Unit) {
-    val memory = rememberSaveable(saver = FocusMemory.saver) { FocusMemory(null) }
+fun FocusScreen(
+    /** Leave focus where it is, as when Back in the top bar goes Home, until the listener comes down into the page. */
+    stayOut: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val memory = rememberSaveable(saver = FocusMemory.saver) { FocusMemory(null).also { it.settled = stayOut } }
     // When the remembered item no longer exists, as after a refresh, the
     // primary item takes focus so the remote always has somewhere to start.
     LaunchedEffect(memory, memory.starts) {
@@ -148,8 +152,8 @@ fun FocusScreen(content: @Composable () -> Unit) {
         val target = memory.back ?: return@LaunchedEffect
         runCatching { target.requestFocus() }
     }
-    // The side menu hands focus back through this, so Right returns to the item
-    // left rather than whichever one lines up with the menu entry.
+    // The top bar hands focus back through this, so Down returns to the item
+    // left rather than whichever one lines up with the tab.
     val focusReturn = LocalFocusReturn.current
     DisposableEffect(focusReturn, memory) {
         val restore = {
@@ -182,6 +186,7 @@ fun Modifier.rememberFocus(key: String, primary: Boolean = false): Modifier = co
         }
     }
     focusRequester(requester).onFocusChanged {
+        FocusLog.write(key, it.isFocused)
         memory.focusChanged(key, requester, it.isFocused)
     }
 }
@@ -206,8 +211,3 @@ fun Modifier.startAtPrimary(): Modifier = composed {
     }.focusGroup()
 }
 
-/**
- * The side menu's entry for the section showing. Given as Left for the first
- * item of a centred row, which would otherwise go to a card lower on the left.
- */
-val LocalMenuEntryFocus = staticCompositionLocalOf<FocusRequester?> { null }

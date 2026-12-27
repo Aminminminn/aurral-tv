@@ -5,6 +5,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.aurral.tv.AurralTvApp
+import com.aurral.tv.PlayingFrom
+import com.aurral.tv.core.PlayQueue
 import com.aurral.tv.core.LibrarySource
 import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.LibAlbum
@@ -53,24 +55,48 @@ class Actions(
         }
     }
 
-    fun play(tracks: List<Track>, start: Int = 0, shuffle: Boolean = false, source: LibrarySource? = null) {
+    /** Plays [tracks]. [from] names what they are, such as an album, for Now Playing. */
+    fun play(tracks: List<Track>, start: Int = 0, shuffle: Boolean = false, source: LibrarySource? = null, from: Pair<String, String?>? = null) {
         if (tracks.none { it.isPlayable }) return toast("Nothing here can play yet.")
+        app.playingFrom.value = from?.let { (label, artwork) -> PlayingFrom(label, artwork, tracks.mapTo(HashSet()) { it.key }, favorites = label == FAVORITES) }
         player.play(tracks, start, shuffle, source = source)
     }
 
+    /** Carries on with the queue saved on the server, or starts Your Radio when there is none. */
+    fun resume() = launch("Couldn't pick up where you left off.") {
+        val queue = api.playQueue()
+        if (queue == null || queue.tracks.isEmpty()) startYourRadio(this@Actions) else resume(queue)
+    }
+
+    fun resume(queue: PlayQueue) {
+        app.playingFrom.value = null
+        // Saved by this TV, shuffle can still draw from all of what it came from.
+        val source = app.store.queueSource.takeIf { queue.changedBy == app.connectWriterId }
+        player.play(queue.tracks.map { it.toTrack() }, queue.currentIndex, startPositionMs = queue.positionMs, source = source)
+    }
+
+    fun playNext(tracks: List<Track>, title: String) {
+        player.playNext(tracks)
+        toast("Plays next: $title")
+    }
+
+    fun enqueue(tracks: List<Track>, title: String) {
+        player.enqueue(tracks)
+        toast("Added to queue: $title")
+    }
+
     /** Fetches a list, then plays it. */
-    fun playLoaded(failure: String = "Couldn't play.", shuffle: Boolean = false, source: LibrarySource? = null, load: suspend (AurralApi) -> List<Track>) =
-        launch(failure) {
-            val tracks = load(api)
-            if (tracks.none { it.isPlayable }) toast("Nothing here can play yet.") else player.play(tracks, shuffle = shuffle, source = source)
-        }
+    fun playLoaded(
+        failure: String = "Couldn't play.", shuffle: Boolean = false, source: LibrarySource? = null, from: Pair<String, String?>? = null,
+        load: suspend (AurralApi) -> List<Track>,
+    ) = launch(failure) { play(load(api), shuffle = shuffle, source = source, from = from) }
 
     fun radio(label: String, trackIds: List<String> = emptyList(), albumIds: List<String> = emptyList(), artists: List<RadioArtist> = emptyList()) =
         launch("Couldn't start radio.") {
             val tracks = api.radio(trackIds, albumIds, artists, limit = 50).map { it.toTrack() }
             if (tracks.isEmpty()) toast("There isn't enough in your Library for $label radio yet.")
             else {
-                player.play(tracks)
+                play(tracks, from = "$label radio" to null)
                 toast("$label radio")
             }
         }
@@ -263,7 +289,7 @@ class Actions(
 
     // ------------------------------------------------------------ playlists
 
-    private val canEditPlaylists: Boolean get() = session.user?.canOpenPlaylists != false
+    val canEditPlaylists: Boolean get() = session.user?.canOpenPlaylists != false
 
     /** A song Aurral has, or that it may be asked to fetch for the playlist. */
     private fun canPutInPlaylist(track: Track) = canEditPlaylists && (track.streamPath != null || session.user?.canRequest != false)
@@ -372,6 +398,9 @@ fun rememberActions(): Actions {
     val menu = LocalMenu.current
     return remember(app, api, session, player, nav, menu) { Actions(app, api, session, player, nav, menu) }
 }
+
+/** The name of the page of favorite songs, and of what plays from it. */
+const val FAVORITES = "Favorites"
 
 /** What is known of a song's file, as label and value rows. */
 internal fun fileDetails(track: Track): List<Pair<String, String>> = buildList {

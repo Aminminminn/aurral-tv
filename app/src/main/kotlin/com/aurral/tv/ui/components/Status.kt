@@ -8,6 +8,11 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -71,15 +76,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * A loading message. With [holdFocus], as on a page just opened, it keeps focus
- * while the page loads: the card that opened the page is gone, and focus would
- * otherwise fall to the side menu and open it. The page's primary item takes
- * focus from it once loaded.
+ * A loading message. With [holdFocus] it keeps focus while the page loads: the
+ * card that opened the page is gone, and focus would otherwise be nowhere. The
+ * page's primary item takes focus from it once loaded. In a page whose top bar
+ * has focus, it stays there.
  */
 @Composable
-fun Loading(modifier: Modifier = Modifier, label: String = "Loading…", holdFocus: Boolean = false) {
+fun Loading(modifier: Modifier = Modifier, label: String = "Loading…", holdFocus: Boolean = true) {
     val holder = remember { FocusRequester() }
-    if (holdFocus) LaunchedEffect(Unit) { runCatching { holder.requestFocus() } }
+    val bar = LocalBar.current
+    if (holdFocus) LaunchedEffect(Unit) { if (!bar.hasFocus) runCatching { holder.requestFocus() } }
     Box(
         modifier
             .fillMaxSize()
@@ -137,6 +143,10 @@ fun TextInput(
     onSubmit: () -> Unit = {},
     focusRequester: FocusRequester? = null,
     leading: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    /** Whether the keyboard opens as focus gets here, rather than with OK. */
+    keyboardOnFocus: Boolean = true,
+    focusKey: String? = null,
+    primary: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     // The field keeps its own text state; callers keep a plain String.
@@ -169,33 +179,33 @@ fun TextInput(
 
     val fieldModifier = modifier
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .clearOfKeyboard()
-    val textStyle = MaterialTheme.typography.titleMedium.copy(color = AurralColors.Text)
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(color = AurralColors.Text)
     val cursor = SolidColor(AurralColors.Brand)
     val keyboard = KeyboardOptions(
         keyboardType = if (password) KeyboardType.Password else keyboardType,
         imeAction = imeAction,
         autoCorrectEnabled = false,
+        showKeyboardOnFocus = keyboardOnFocus,
     )
     val decorator = TextFieldDecorator { inner ->
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(58.dp)
-                .border(
-                    BorderStroke(if (focused) 3.dp else 1.dp, if (focused) AurralColors.Brand else AurralColors.SurfaceHigh),
-                    RoundedCornerShape(12.dp),
-                )
-                .padding(horizontal = 18.dp),
+                .height(40.dp)
+                .focusRing(focused, Round, gap = (-1).dp)
+                .background(AurralColors.Field, CircleShape)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) {
-                Icon(leading, null, tint = AurralColors.Subtle, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(12.dp))
+                Icon(leading, null, tint = AurralColors.Text, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(13.dp))
             }
             Box(Modifier.weight(1f)) {
-                if (state.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.titleMedium, color = AurralColors.Tertiary)
+                if (state.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = AurralColors.Tertiary, maxLines = 1)
                 inner()
             }
         }
@@ -224,7 +234,7 @@ fun TextInput(
     }
 }
 
-/** Short messages, such as "Added to queue", shown at the bottom for a few seconds. */
+/** Short messages, such as "Added to queue", shown at the top right for a few seconds. */
 @Stable
 class Toaster {
     var message by mutableStateOf<String?>(null)
@@ -250,26 +260,25 @@ fun BoxScope.ToastHost(toaster: Toaster) {
         delay(3_200)
         toaster.hide(serial)
     }
+    // The words stay while the note fades out.
+    var last by remember { mutableStateOf("") }
+    if (message != null) last = message
     AnimatedVisibility(
         visible = message != null,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
+        enter = fadeIn(tween(200)) + slideInVertically { -it / 2 },
+        exit = fadeOut(tween(200)),
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp),
     ) {
-        Text(
-            message ?: "",
-            style = MaterialTheme.typography.titleSmall,
-            color = AurralColors.Text,
-            modifier = Modifier
-                .background(AurralColors.SurfaceHigh, RoundedCornerShape(50))
-                .border(1.dp, AurralColors.Brand.copy(alpha = 0.5f), RoundedCornerShape(50))
-                .padding(horizontal = 26.dp, vertical = 14.dp),
-        )
+        Box(
+            Modifier
+                .defaultMinSize(minWidth = 220.dp, minHeight = 48.dp)
+                .widthIn(max = 340.dp)
+                .background(AurralColors.Toast, RoundedCornerShape(4.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) { Text(last, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
 }
-
-private fun KeyEvent.isSelectKey() =
-    key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter || key == Key.ButtonA
 
 /** One choice of a long-press menu. */
 data class MenuItem(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector?, val action: () -> Unit)
@@ -284,6 +293,9 @@ class MenuHost {
     /** Label and value rows shown above the choices, as a song's About has. */
     var details by mutableStateOf<List<Pair<String, String>>>(emptyList())
         private set
+
+    /** Whether a menu or a question is over the page. */
+    val isOpen: Boolean get() = title != null || prompt != null
 
     /** Goes up at each menu, so one opened from another starts on its own first choice. */
     internal var serial by mutableIntStateOf(0)
@@ -348,12 +360,12 @@ fun MenuDialog(host: MenuHost) {
                     if (!armed && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) armed = true
                     !armed
                 }
-                .width(if (host.details.isEmpty()) 420.dp else 620.dp)
-                .background(AurralColors.Surface, RoundedCornerShape(20.dp))
+                .width(if (host.details.isEmpty()) 330.dp else 480.dp)
+                .background(AurralColors.Surface, RoundedCornerShape(8.dp))
                 // A long list, as of playlists, scrolls.
                 .then(if (host.details.isEmpty()) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
             if (host.details.isNotEmpty()) {
@@ -370,18 +382,29 @@ fun MenuDialog(host: MenuHost) {
                 }
             }
             host.items.forEachIndexed { index, item ->
-                ActionButton(
-                    item.label,
-                    item.icon,
+                Pressable(
                     onClick = {
                         host.dismiss()
                         item.action()
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { if (it.hasFocus) chosen = index }
                         .then(if (index == 0) Modifier.focusRequester(first) else Modifier),
-                )
+                    onFocused = { chosen = index; FocusLog.write("menu:${item.label}", true) },
+                ) { focused ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .background(if (focused) AurralColors.SurfaceHigh else AurralColors.Clear, RoundedCornerShape(4.dp))
+                            .focusRing(focused, 4.dp, gap = (-2).dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(26.dp)) { item.icon?.let { Icon(it, null, tint = AurralColors.Subtle, modifier = Modifier.size(15.dp)) } }
+                        Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
@@ -404,7 +427,7 @@ private fun PromptDialog(host: MenuHost, prompt: MenuHost.Prompt) {
     Dialog(onDismissRequest = host::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().padding(top = 36.dp), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.width(620.dp).background(AurralColors.Surface, RoundedCornerShape(20.dp)).padding(24.dp),
+                Modifier.width(480.dp).background(AurralColors.Surface, RoundedCornerShape(8.dp)).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(prompt.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)

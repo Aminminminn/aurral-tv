@@ -33,7 +33,7 @@ data class PlaybackSettings(
     /** Keep the TV from dimming or starting its screensaver while lyrics show. */
     val keepScreenOnWithLyrics: Boolean = true,
     /** Seconds without the remote before Now Playing dims to a drifting cover; 0 for never. */
-    val idleAfterSeconds: Int = 30,
+    val idleAfterSeconds: Int = 300,
     /** How far the idle cover moves about. */
     val idleDrift: IdleDrift = IdleDrift.SMALL,
     /** How bright the idle cover and title are, in percent. */
@@ -47,48 +47,15 @@ data class PlaybackSettings(
 @Serializable
 enum class IdleDrift { OFF, SMALL, MEDIUM, LARGE }
 
-/** What is behind the app's pages. */
-@Serializable
-enum class AppBackground {
-    /** Aurral's near-black, or near-white in light mode. */
-    PLAIN,
-    /** Black, or white. */
-    PURE,
-    /** A wash of the primary color. */
-    COLOR,
-    /** The playing song's cover, blurred. */
-    COVER,
-}
-
-/** What is behind Now Playing. */
-@Serializable
-enum class PlayerBackground {
-    /** The cover, faded far back but sharp. */
-    FADED,
-    /** The cover, blurred. */
-    COVER,
-    COLOR,
-    PLAIN,
-}
-
 /** How the app looks for one user. Colors are 0xRRGGBB. */
 @Serializable
 data class Appearance(
-    /** Dark text on a light background, rather than light on dark. */
-    val light: Boolean = false,
     /** The primary color; null for Aurral's green. */
     val accent: Int? = null,
     /** The last color the user made, kept while they try others. */
     val custom: Int? = null,
-    val background: AppBackground = AppBackground.PLAIN,
-    val playerBackground: PlayerBackground = PlayerBackground.FADED,
-    /**
-     * Now Playing's bar ripples while a song plays, rather than lying flat. Saved under a
-     * new name since 0.6.3: until then it was on unless turned off, and saved that way for
-     * everyone, so what was saved doesn't say who chose it.
-     */
-    @SerialName("rippleBar")
-    val wavyBar: Boolean = false,
+    /** Now Playing without the artist's photo: Dark mode, on its screen. */
+    val hidePhoto: Boolean = false,
 )
 
 /** A Library tab's filter and order, kept between launches. */
