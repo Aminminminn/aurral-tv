@@ -66,6 +66,27 @@ class AppStoreTest {
         assertEquals(0xFF0000, AppStore(prefs).appearance.value.accent)
     }
 
+    @Test fun `a removed user leaves nothing here, and nobody else loses anything`() {
+        val store = AppStore(prefs)
+        for ((user, seconds) in listOf(ben to 4, anaElsewhere to 6, ana to 8)) {
+            store.saveSession(user)
+            store.updateSettings { it.copy(crossfadeSeconds = seconds) }
+        }
+        store.saveAccounts(listOf(ben, anaElsewhere))
+        // Their token may have changed since.
+        store.removeAccount(ben.copy(token = "newer"))
+
+        assertEquals(ana, store.session.value)
+        val reopened = AppStore(prefs)
+        assertEquals(listOf(anaElsewhere), reopened.accounts.value)
+        assertFalse(prefs.values.values.any { "ben" in it.toString() || "http://one|2" in it.toString() })
+        assertEquals(8, reopened.settings.value.crossfadeSeconds)
+        reopened.saveSession(anaElsewhere)
+        assertEquals(6, reopened.settings.value.crossfadeSeconds)
+        reopened.saveSession(ben)
+        assertEquals(PlaybackSettings(), reopened.settings.value)
+    }
+
     @Test fun `settings everyone shared become each user's own`() {
         shared()
         prefs.values["session"] = AurralJson.encodeToString(ana)

@@ -102,7 +102,7 @@ On TVs with **Wireless debugging** instead, choose **Pair device with pairing co
 
 **Sign in** with your server's address, such as `192.168.1.20:3001`, `aurral.example.com` or a Tailscale name, then your username and password or a pairing code (needed for single sign-on). If a proxy such as Cloudflare Access needs its own headers, add them under **Proxy headers** first. Your session stays in the app's private storage and goes only to your server.
 
-**More than one person:** add people with **Switch user → Add another user**, or **Add user on another server** for a second Aurral server. Everyone stays signed in, and the app asks **Who's listening?** when it opens, so plays go to the right account.
+**More than one person:** add people with **Switch user → Add another user**, or **Add user on another server** for a second Aurral server. Everyone stays signed in, and the app asks **Who's listening?** when it opens, so plays go to the right account. To take someone off this TV, choose **Switch user → Remove a user…**
 
 **Play from your phone:** with the TV app open (or playing in the background) and signed in as the same user, choose the TV from Pocket's output list. Pocket then controls playback and the queue, and you can move music between phone and TV. Volume stays on the TV remote.
 
@@ -129,12 +129,14 @@ JDK 17 and the Android SDK with platform 37 (Android Studio installs both).
 ```sh
 ./gradlew :app:assembleDebug     # debug build, installs beside the release as com.aurral.tv.debug
 ./gradlew :app:assembleRelease   # release build
-./gradlew :core:test             # tests
+./gradlew :core:test :app:testDebugUnitTest   # tests
 ```
 
-`core` is plain Kotlin (API client, models, play counting) and tests with just a JDK; `app` is the TV app (Compose for TV, Media3, Coil, OkHttp). Most tests use a mock server. `LiveServerTest` also runs against a real one if you set `AURRAL_TEST_URL`, `AURRAL_TEST_USER` and `AURRAL_TEST_PASSWORD`; use a test account, as it records a play, saves the queue and toggles a favorite.
+`core` is plain Kotlin (API client, models, play counting) and tests with just a JDK; `app` is the TV app (Compose for TV, Media3, Coil, OkHttp). Most tests use a mock server; `ScreensTest` runs the whole app against one, without a TV, and works it with the remote's keys. `LiveServerTest` also runs against a real one if you set `AURRAL_TEST_URL`, `AURRAL_TEST_USER` and `AURRAL_TEST_PASSWORD`; use a test account, as it records a play, saves the queue and toggles a favorite.
 
 To sign releases, add a git-ignored `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds use your debug key.
+
+`scripts/release.sh prepare 0.6.6` raises the version, tests, builds and checks a release without publishing anything; `scripts/release.sh publish 0.6.6 notes.md` then pushes and publishes it.
 
 ## How this was made
 

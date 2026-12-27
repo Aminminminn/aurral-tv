@@ -229,6 +229,12 @@ class AppStore(private val prefs: SharedPreferences) {
         _accounts.value = accounts
     }
 
+    /** Takes a user who isn't the one signed in off this TV, with the settings they had here. */
+    fun removeAccount(account: Session) {
+        saveAccounts(_accounts.value.filterNot { it.isSameUser(account) })
+        saveUsers(users - userKey(account))
+    }
+
     fun saveSession(session: Session?) {
         prefs.edit().apply {
             if (session == null) remove(KEY_SESSION)

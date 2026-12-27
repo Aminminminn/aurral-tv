@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.aurral.tv.BuildConfig
 import com.aurral.tv.data.Updater
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
@@ -46,6 +47,8 @@ private const val RECHECK_MS = 6 * 60 * 60_000L
 @Composable
 fun BoxScope.UpdateNotice(updater: Updater) {
     LaunchedEffect(updater) {
+        // A test build can't update itself, and the tests don't go to GitHub.
+        if (BuildConfig.DEBUG) return@LaunchedEffect
         delay(4_000)
         while (true) {
             // Leave alone a check, download or install the listener started.

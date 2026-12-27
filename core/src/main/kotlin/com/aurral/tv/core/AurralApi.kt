@@ -69,6 +69,10 @@ data class Session(
 
     /** Who this is on the TV: the username, or the server's address when it has no sign-in. */
     val displayName: String get() = user?.username?.takeIf { it.isNotBlank() } ?: address
+
+    /** Whether [other] is the same user on the same server, whatever their tokens. */
+    fun isSameUser(other: Session): Boolean =
+        serverUrl == other.serverUrl && user?.id == other.user?.id && user?.username == other.user?.username
 }
 
 class ApiException(

@@ -1,0 +1,64 @@
+package com.aurral.tv.ui
+
+import com.aurral.tv.core.Session
+import com.aurral.tv.core.User
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** An Aurral server with six albums and a saved queue, for the screen tests. */
+class PretendAurral : AutoCloseable {
+    private val server = MockWebServer()
+
+    /** Hold back the saved queue until this opens, as a slow server does. */
+    @Volatile var queueGate = CountDownLatch(0)
+
+    /** Each request as `METHOD /path`, with whose token it had. */
+    val requests = CopyOnWriteArrayList<Pair<String, String?>>()
+
+    init {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath.removePrefix("/api")
+                requests += "${request.method} $path" to request.headers["Authorization"]?.removePrefix("Bearer ")
+                return answer(path, request)
+            }
+        }
+        server.start()
+    }
+
+    val url get() = server.url("/").toString().trimEnd('/')
+
+    fun session(name: String, id: Long) = Session(url, token = "token-$name", user = User(id, name))
+
+    private fun answer(path: String, request: RecordedRequest): MockResponse = when (path) {
+        "/health/bootstrap" -> {
+            val name = request.headers["Authorization"]?.removePrefix("Bearer token-")
+            val user = name?.let { ""","user":{"id":${if (it == "ana") 1 else 2},"username":"$it"}""" }.orEmpty()
+            json("""{"status":"ok","authRequired":true,"api":{"version":2,"features":[]}$user}""")
+        }
+        "/play-queue" -> {
+            queueGate.await(20, TimeUnit.SECONDS)
+            json("""{"queue":{"changed":1,"changedBy":"Phone","currentIndex":0,"tracks":[{"id":"1","title":"Song","artist":"Artist","streamPath":"/library/stream/1/1"}]}}""")
+        }
+        "/library" -> {
+            val albums = (1..6).map { """{"id":"$it","title":"Album $it","albumArtist":"Artist $it"}""" }
+            val asked = request.url.queryParameter("albumId")
+            val shown = if (request.url.queryParameter("kind") != "albums") emptyList() else if (asked != null) listOf(albums[asked.toInt() - 1]) else albums
+            json("""{"kind":"albums","page":1,"total":${shown.size},"hasMore":false,"albums":[${shown.joinToString()}]}""")
+        }
+        "/auth/logout" -> json("{}")
+        else -> MockResponse(code = 404, body = """{"error":"not_found"}""")
+    }
+
+    private fun json(body: String) = MockResponse(body = body)
+
+    override fun close() {
+        queueGate.countDown()
+        server.close()
+    }
+}

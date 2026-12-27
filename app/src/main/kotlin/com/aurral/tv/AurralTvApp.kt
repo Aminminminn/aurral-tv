@@ -180,7 +180,7 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
         addingServer.value = false
         store.lastAddress = session.serverUrl
         // Signing in again as a saved user replaces the saved copy.
-        store.saveAccounts(store.accounts.value.filterNot { sameAccount(it, session) })
+        store.saveAccounts(store.accounts.value.filterNot { it.isSameUser(session) })
         // What the last server couldn't convert says nothing about this one.
         com.aurral.tv.playback.MediaItems.conversionFailed = false
         store.saveSession(session)
@@ -212,12 +212,18 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
     }
 
     private fun keep(session: Session) {
-        store.saveAccounts(store.accounts.value.filterNot { sameAccount(it, session) } + session)
+        store.saveAccounts(store.accounts.value.filterNot { it.isSameUser(session) } + session)
     }
 
-    /** Whether two sessions are the same user on the same server. */
-    fun sameAccount(a: Session, b: Session): Boolean =
-        a.serverUrl == b.serverUrl && a.user?.id == b.user?.id && a.user?.username == b.user?.username
+    /**
+     * Takes another user off this TV and ends their session on its server. The
+     * TV forgets them even when that server can't be reached.
+     */
+    fun removeAccount(account: Session) {
+        if (store.session.value?.isSameUser(account) == true) return
+        store.removeAccount(account)
+        if (account.token != null) scope.launch { runCatching { AurralApi(http.forSession { account }, account.serverUrl).logout() } }
+    }
 
     /** Refreshes what the server says about itself and the user, keeping the session. */
     fun updateSession(transform: (Session) -> Session) {

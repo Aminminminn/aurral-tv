@@ -16,7 +16,11 @@ val keystoreProperties = Properties().apply {
 
 android {
     // Lets tests run code that writes to the log.
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // The screen tests run the whole app, with its resources, on this computer.
+        unitTests.isIncludeAndroidResources = true
+    }
 
     namespace = "com.aurral.tv"
     // Compose 1.13 and Coil 3.7 need the Android 37.1 APIs to compile against.
@@ -117,4 +121,9 @@ dependencies {
     constraints { implementation(libs.guava) }
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

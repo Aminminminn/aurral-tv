@@ -42,7 +42,7 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
 
     /** The app's API while [owner] is signed in, which may be a newer sign-in, otherwise the one they had. */
     private fun apiOf(owner: Owner): AurralApi =
-        app.api.value?.takeIf { app.store.session.value?.let { app.sameAccount(it, owner.session) } == true } ?: owner.api
+        app.api.value?.takeIf { app.store.session.value?.let { it.isSameUser(owner.session) } == true } ?: owner.api
 
     private fun currentOwner(): Owner? {
         val session = app.store.session.value ?: return null
@@ -109,7 +109,7 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
         val position = player.currentPosition
         if (paths.getOrNull(index) != current) return
         val session = app.store.session.value
-        if (session != null && owner?.let { app.sameAccount(session, it.session) } == true) app.store.queueSource = app.queueOrder.source
+        if (session != null && owner?.let { session.isSameUser(it.session) } == true) app.store.queueSource = app.queueOrder.source
         send { it.savePlayQueue(paths, index, position, app.connectWriterId) }
     }
 
