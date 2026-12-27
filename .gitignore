@@ -9,3 +9,13 @@ build/
 /keystore.properties
 *.jks
 *.keystore
+
+# Spotify captures show a personal account: never commit
+/reference/
+/evidence-private/
+/testserver/data/
+/testserver/music/
+
+# Names the owner's server and devices
+/SPEC.md
+__pycache__/

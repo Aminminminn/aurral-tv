@@ -1,0 +1,16 @@
+# Throwaway Aurral server for testing the TV app. Never point it at real data.
+name: aurral-tv-test
+services:
+  aurral:
+    image: ghcr.io/lklynet/aurral:${AURRAL_TAG:-3.5.2}
+    container_name: aurral-tv-test
+    environment:
+      - PUID=1000
+      - PGID=1000
+    volumes:
+      - config:/config
+      - ./music:/data/downloads/aurral
+    ports:
+      - "3101:3001"
+volumes:
+  config:
