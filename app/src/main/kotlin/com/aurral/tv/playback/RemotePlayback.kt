@@ -20,10 +20,12 @@ import com.aurral.tv.core.LIBRARY_QUEUE_PAGE
 import com.aurral.tv.core.PlayerConnectSocket
 import com.aurral.tv.core.QueuedTrack
 import com.aurral.tv.core.LibrarySource
+import com.aurral.tv.core.isStretchOf
 import com.aurral.tv.core.RadioArtist
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.mergeReordered
 import com.aurral.tv.core.queueWindow
+import com.aurral.tv.core.stretchSource
 import com.aurral.tv.core.toConnect
 import com.aurral.tv.core.toTrack
 import kotlinx.coroutines.CancellationException
@@ -319,7 +321,11 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
                 readQueue()
                 return ConnectOutcome(true, revision = revision)
             }
-            "play_queue" -> return playTracks(command.tracks, command.startTrackId, command.shuffle)
+            "play_queue" -> {
+                val songs = command.tracks.mapNotNull { it.toTrack() }
+                val source = stretchSource(command.source, songs) { it in app.favorites }
+                return playTracks(command.tracks, command.startTrackId, command.shuffle, source)
+            }
             "queue_next" -> return add(command.tracks, player.currentMediaItemIndex + 1)
             "add_to_queue" -> {
                 // Ahead of what Autoplay added, which only plays once the queue is done.
@@ -377,6 +383,7 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
         val named = playable.indexOfFirst { (id, _) -> id == startId }
         val start = if (named >= 0) named else if (shuffled) playable.indices.random() else 0
         begin(items(playable.map { it.second }), start, shuffled, source)
+        if (shuffled) app.drawFromSource { player }
         return ConnectOutcome.OK
     }
 
@@ -510,6 +517,14 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
         val current = moved.playbackOrder.getOrNull(moved.currentIndex)?.let(entries::getOrNull)
             ?: return ConnectOutcome.NOTHING_TO_PLAY
         val played = moved.playbackOrder.distinct().mapNotNull(entries::getOrNull)
+        // A phone's copy of this TV's own queue doesn't say it's only a stretch of the Library.
+        val songs = played.mapNotNull { MediaItems.track(it)?.key }
+        val source = app.queueOrder.source?.takeIf { isStretchOf(songs, player.items().mapNotNull { item -> MediaItems.track(item)?.key }) }
+            ?: app.store.queueSourceOf(songs)
+            ?: stretchSource(
+                moved.source,
+                moved.queue.filter { it.queueSource?.type != "autoplay" }.mapNotNull { it.toTrack() },
+            ) { it in app.favorites }
         plays += 1
         player.repeatMode = when (moved.repeatMode) {
             "all" -> Player.REPEAT_MODE_ALL
@@ -520,9 +535,9 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
         val start = played.indexOfFirst { it === current }
         val position = (moved.position * 1000).toLong().coerceAtLeast(0)
         if (moved.isShuffleEnabled) {
-            app.queueOrder.play(player, entries.filterNotNull(), played, start, position, paused = !moved.autoplay)
+            app.queueOrder.play(player, entries.filterNotNull(), played, start, position, paused = !moved.autoplay, source = source)
         } else {
-            app.queueOrder.play(player, played, null, start, position, paused = !moved.autoplay)
+            app.queueOrder.play(player, played, null, start, position, paused = !moved.autoplay, source = source)
         }
         readQueue()
         return ConnectOutcome(true, revision = revision)

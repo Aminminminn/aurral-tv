@@ -56,7 +56,8 @@ prepare() {
     say "Checking the APK"
     badging=$("$tools/aapt2" dump badging "$BUILT/app-release.apk" | sed -n 1p)
     [[ $badging == *"name='$PACKAGE' versionCode='$CODE' versionName='$VERSION'"* ]] || fail "the APK is something else: $badging"
-    signer=$(java -jar "$tools/lib/apksigner.jar" verify --print-certs "$BUILT/app-release.apk" | tr -d '\r' | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+    # Every signer, however this version of the tools words it.
+    signer=$(java -jar "$tools/lib/apksigner.jar" verify --print-certs "$BUILT/app-release.apk" | tr -d '\r' | sed -nE 's/^(Signer #|V[0-9.]+ Signer).*certificate SHA-256 digest: //p' | sort -u)
     [ "$signer" = "$CERTIFICATE" ] || fail "the APK isn't signed with the release key, so TVs would refuse it."
     [ -z "$(git status --porcelain)" ] || fail "the build changed files in the repository."
 

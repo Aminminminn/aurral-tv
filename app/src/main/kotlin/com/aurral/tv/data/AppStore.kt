@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import com.aurral.tv.core.AurralJson
 import com.aurral.tv.core.LibrarySource
+import com.aurral.tv.core.PlayQueue
+import com.aurral.tv.core.isStretchOf
 import com.aurral.tv.core.Session
+import com.aurral.tv.core.toTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +80,8 @@ private data class UserSettings(
     val libraryFilters: Map<String, LibraryFilter> = emptyMap(),
     /** What part of the Library the queue this TV saved last came from, if any. */
     val queueSource: LibrarySource? = null,
+    /** The keys of that queue's songs, to know it by when another player hands it back. */
+    val queueSongs: List<String> = emptyList(),
 )
 
 /**
@@ -115,11 +120,21 @@ class AppStore(private val prefs: SharedPreferences) {
     }
 
     /** What part of the Library the user's queue came from when this TV last saved it, for shuffle once it's picked up again. */
-    var queueSource: LibrarySource?
-        get() = current().queueSource
-        set(value) {
-            if (value != current().queueSource) update { it.copy(queueSource = value) }
-        }
+    val queueSource: LibrarySource? get() = current().queueSource
+
+    /** Notes that the queue of [songs], by key, came from [source]. */
+    fun saveQueueSource(source: LibrarySource?, songs: List<String>) {
+        val kept = if (source == null) emptyList() else songs
+        val now = current()
+        if (source != now.queueSource || kept != now.queueSongs) update { it.copy(queueSource = source, queueSongs = kept) }
+    }
+
+    /** What part of the Library [songs] came from, if they are the queue this TV last saved, whoever has had it since. */
+    fun queueSourceOf(songs: List<String>): LibrarySource? = current().let { now -> now.queueSource?.takeIf { isStretchOf(songs, now.queueSongs) } }
+
+    /** What part of the Library the [queue] saved on the server came from. This TV, [thisTv], knows it of its own, also when a phone has had it since. */
+    fun sourceOf(queue: PlayQueue, thisTv: String): LibrarySource? =
+        if (queue.changedBy == thisTv) queueSource else queueSourceOf(queue.tracks.map { it.toTrack().key })
 
     /** The filter last picked on a Library [tab] (albums, artists or songs). */
     fun libraryFilter(tab: String): LibraryFilter = current().libraryFilters[tab] ?: LibraryFilter()

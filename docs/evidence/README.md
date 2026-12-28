@@ -126,3 +126,17 @@ Android 12 and newer, where updates may need no question from the TV, could not 
 
 ![The question on Home](update-offer.jpg)
 ![The rows in Settings](update-settings.jpg)
+
+## Shuffle for a queue a phone started (1.1.1)
+
+The fix is hjman65's, from Aurral TV 0.6.7. Tried on the Fire Stick on 28 December 2026 against the test server's 600 songs, with a pretend phone that sends the first 100 of them, as Pocket's Songs list does.
+
+| Check | 1.1.0 | 1.1.1 |
+| --- | --- | --- |
+| Sent shuffled: songs up next from beyond the phone's 100 | 0 of 100 | 213 of 255 |
+| Sent in order, then shuffled | 0 of 100 | 212 of 255 |
+| 60 songs of the TV's queue handed back by a phone, then shuffled | not tried | 220 of 255 |
+| Shuffle off again | not tried | The 100 in the order sent, and the song playing stays |
+| An album, shuffled | Only the album | Only the album |
+
+179 tests, 0 failed, 0 skipped, with `LiveServerTest` against the test server.

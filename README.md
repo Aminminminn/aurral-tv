@@ -2,7 +2,7 @@
 
 An unofficial app for [Aurral](https://github.com/lklynet/aurral) on Fire TV, Google TV and Android TV, with an interface in the style of Spotify's TV app: a picture and a few words about the item in focus, rows that move past a fixed outline, and Now Playing over a full-screen photo.
 
-**This is a fork of [Aurral TV by hjman65](https://github.com/hjman65/Aurral-Google-TV) (v0.6.6).** Playback and the connection to the server are hjman65's; the interface is new. Not affiliated with or endorsed by Aurral, Aurral Pocket, Aurral TV or Spotify.
+**This is a fork of [Aurral TV by hjman65](https://github.com/hjman65/Aurral-Google-TV) (v0.6.7).** Playback and the connection to the server are hjman65's; the interface is new. Not affiliated with or endorsed by Aurral, Aurral Pocket, Aurral TV or Spotify.
 
 | | |
 | --- | --- |

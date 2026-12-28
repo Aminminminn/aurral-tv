@@ -3,6 +3,7 @@ package com.aurral.tv.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -11,6 +12,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.text.Normalizer
+import kotlin.math.ceil
 
 /*
  * Aurral's remote playback between the account's open players: Pocket and the
@@ -98,7 +101,8 @@ data class ConnectTransfer(
     val position: Double = 0.0,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: String = "off",
-    val source: ConnectSource? = null,
+    /** Where the queue came from, left as sent like [ConnectCommand.source]. */
+    val source: JsonElement? = null,
     /** Plays on arrival, rather than waiting paused. */
     val autoplay: Boolean = false,
 )
@@ -140,6 +144,8 @@ data class ConnectCommand(
     val undoToken: String = "",
     val expectedRevision: Long? = null,
     val tracks: List<ConnectTrack> = emptyList(),
+    /** Where [tracks] came from, as a [ConnectSource]; left as sent, so an odd one doesn't spoil the command. */
+    val source: JsonElement? = null,
     @Serializable(NullableFlexibleIdSerializer::class) val startTrackId: String? = null,
     val shuffle: Boolean = false,
     val seed: JsonObject = JsonObject(emptyMap()),
@@ -300,6 +306,75 @@ fun queueWindow(bytes: List<Int>, current: Int, budget: Int = CONNECT_QUEUE_BUDG
     if (last == bytes.lastIndex) while (takes(first - 1)) used += bytes[--first]
     return first..last
 }
+
+/**
+ * What part of the Library [songs] are only the loaded stretch of, when another player sends them
+ * from a list that loads as it scrolls. One that names the list in [source] is taken at its word.
+ * Pocket's Songs list may say no more than "Songs", also for one artist's songs and a filtered or
+ * searched list, so those are told by the songs: a list that isn't whole pages long had loaded to
+ * its end, and the results of a search all have what was searched for. Null when [songs] are all
+ * there is, as far as can be told.
+ */
+fun stretchSource(source: JsonElement?, songs: List<Track>, isFavorite: (String) -> Boolean): LibrarySource? {
+    val from = source as? JsonObject ?: return null
+    fun text(name: String) = (from[name] as? JsonPrimitive)?.content
+    (from["libraryQueue"] as? JsonObject)?.let { list ->
+        fun says(name: String) = (list[name] as? JsonPrimitive)?.content == "true"
+        return if (says("partial") || says("hasMore")) LibrarySource(JsonObject(list.filterKeys { it in LIST_FIELDS })) else null
+    }
+    if (text("type") != "queue" || text("id") != "Songs") return null
+    if (songs.isEmpty() || (songs.size % POCKET_PAGE != 0 && songs.size != POCKET_CUT)) return null
+    // One artist's songs, some of them with guests.
+    val shortest = songs.minOf { it.artist.length }.let { least -> songs.first { it.artist.length == least }.artist }
+    if (songs.all { it.artist.contains(shortest, ignoreCase = true) }) return null
+    return LibrarySource(favorite = songs.all { song -> song.favoriteId?.let(isFavorite) == true }, query = sharedSearch(songs))
+}
+
+/** What picks a list's songs, whatever their order. */
+private val LIST_FIELDS = setOf("source", "query", "genre", "status", "artistId", "favorite")
+
+/**
+ * The search [songs] are the results of, or null. Aurral finds each word of a search anywhere in a
+ * song's title, artist or album, so what they share there is what was searched for. A few may lack
+ * it: Aurral also knows a song by names that don't come with it, such as another album it's on.
+ * Shorter than [SEARCH_LEAST], it could be chance.
+ */
+internal fun sharedSearch(songs: List<Track>): String? {
+    val texts = songs.map { song -> listOfNotNull(song.title, song.artist, song.album).map(::searchText) }.distinct()
+    if (texts.size < 2) return null
+    val enough = ceil(texts.size * SEARCH_SHARE).toInt()
+    val shared = mutableListOf<String>()
+    var parts = emptySet<String>()
+    var length = SEARCH_LEAST
+    while (true) {
+        val counts = HashMap<String, Int>()
+        for (text in texts) {
+            text.flatMapTo(HashSet()) { it.windowed(length) }
+                // What enough songs share is made of shorter parts they share.
+                .filter { length == SEARCH_LEAST || (it.dropLast(1) in parts && it.drop(1) in parts) }
+                .forEach { counts[it] = (counts[it] ?: 0) + 1 }
+        }
+        val longer = counts.filterValues { it >= enough }.keys
+        shared += parts.filter { part -> longer.none { part in it } }
+        if (longer.isEmpty()) break
+        parts = longer
+        length++
+    }
+    return shared.joinToString(" ").ifEmpty { null }
+}
+
+private const val SEARCH_LEAST = 3
+/** How many of a search's songs show what was searched for. */
+private const val SEARCH_SHARE = 0.8
+
+/** [text] as Aurral searches it: in lower case, without accents, spaces or signs. */
+private fun searchText(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKD).lowercase().replace("&", "and").filter { it.isLetterOrDigit() }
+
+/** Pocket loads its Songs list this many at a time. */
+private const val POCKET_PAGE = 100
+/** What Pocket cuts a queue to when 200 songs don't fit in a message. */
+private const val POCKET_CUT = 60
 
 /**
  * [upcoming] with [reordered], some or all of it, in its new order in the

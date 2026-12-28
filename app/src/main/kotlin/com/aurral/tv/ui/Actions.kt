@@ -70,9 +70,7 @@ class Actions(
 
     fun resume(queue: PlayQueue) {
         app.playingFrom.value = null
-        // Saved by this TV, shuffle can still draw from all of what it came from.
-        val source = app.store.queueSource.takeIf { queue.changedBy == app.connectWriterId }
-        player.play(queue.tracks.map { it.toTrack() }, queue.currentIndex, startPositionMs = queue.positionMs, source = source)
+        player.play(queue.tracks.map { it.toTrack() }, queue.currentIndex, startPositionMs = queue.positionMs, source = app.store.sourceOf(queue, app.connectWriterId))
     }
 
     fun playNext(tracks: List<Track>, title: String) {

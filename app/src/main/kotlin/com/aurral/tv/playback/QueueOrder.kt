@@ -128,6 +128,14 @@ class QueueOrder {
         val items = player.items()
         val (past, upcoming) = items.withIndex().partition { it.index <= player.currentMediaItemIndex }
         val own = upcoming.map { it.value }.filter { MediaItems.entryId(it).let { id -> id !in listed && id !in drawn } }
+        if (drawn.isEmpty() && aside.isEmpty() && mixedIn.isEmpty()) {
+            // Started shuffled: the list it started from is what comes back when shuffle goes off.
+            val place = player.currentMediaItem?.let { original[MediaItems.entryId(it)] } ?: -1
+            val (above, below) = unshuffled(upcoming.map { it.value }.filter { MediaItems.entryId(it) in listed })
+                .partition { (original[MediaItems.entryId(it)] ?: Int.MAX_VALUE) < place }
+            mixedIn = above
+            aside = below
+        }
         drawn = songs.mapTo(HashSet(), MediaItems::entryId)
         original = orderOf(unshuffled(past.map { it.value }) + own + songs)
         player.replaceUpcoming(own + songs)
@@ -160,9 +168,14 @@ fun AurralTvApp.shuffleQueue(on: Boolean, player: () -> Player?) {
     val order = queueOrder
     if (on == order.shuffled) return
     order.setShuffled(player() ?: return, on)
+    if (on) drawFromSource(player)
+}
+
+/** Has a shuffled queue that is a stretch of the Library take its next songs from all of it, once Aurral has drawn them. */
+fun AurralTvApp.drawFromSource(player: () -> Player?) {
+    val order = queueOrder
     val source = order.source ?: return
     val api = api.value ?: return
-    if (!on) return
     scope.launch {
         val songs = try {
             api.randomLibraryTracks(source).map { it.toTrack() }
@@ -172,9 +185,9 @@ fun AurralTvApp.shuffleQueue(on: Boolean, player: () -> Player?) {
             return@launch // The queue is shuffled as it was, which is still a shuffle.
         }
         val now = player() ?: return@launch
-        if (order.source !== source || this@shuffleQueue.api.value !== api) return@launch
+        if (order.source !== source || this@drawFromSource.api.value !== api) return@launch
         val heard = now.items().take(now.currentMediaItemIndex + 1).mapNotNullTo(HashSet()) { MediaItems.track(it)?.key }
-        val options = MediaItems.options(this@shuffleQueue)
+        val options = MediaItems.options(this@drawFromSource)
         order.drawFrom(now, songs.filter { it.isPlayable && it.key !in heard }.map { MediaItems.build(it, api, options) })
     }
 }

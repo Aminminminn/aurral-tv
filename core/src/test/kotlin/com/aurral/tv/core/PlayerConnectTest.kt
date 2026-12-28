@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -85,6 +86,61 @@ class PlayerConnectTest {
         assertEquals(1234L, command.command.tracks.single().toTrack()?.durationMs)
         assertEquals(ConnectMessage.StateRequest, ConnectMessages.read(parse("""{"channel":"player-connect","type":"player_state_request"}""")))
         assertNull(ConnectMessages.read(parse("""{"channel":"library","type":"player_command"}""")))
+    }
+
+    private val names = listOf("Push", "Closure", "Florida", "Jerk", "Better")
+
+    @Test fun `Pocket's Songs list is known to be a stretch of the Library`() {
+        val songsList = parse("""{"type":"queue","id":"Songs","label":"Songs"}""")
+        fun songs(count: Int, artist: (Int) -> String = { "${'a' + it % 26}".repeat(3) }) =
+            (1..count).map { song.copy(key = "lib:$it", title = names[it % names.size], artist = artist(it), album = null, favoriteId = "song:$it") }
+        fun source(songs: List<Track>, from: JsonObject? = songsList, starred: Boolean = false) = stretchSource(from, songs) { starred }
+
+        assertEquals(LibrarySource(), source(songs(100)))
+        assertEquals(LibrarySource(), source(songs(300)))
+        assertEquals(LibrarySource(favorite = true), source(songs(100), starred = true))
+        // Loaded to its end, one artist's, and other lists.
+        assertNull(source(songs(37)))
+        assertNull(source(songs(100) { if (it % 9 == 0) "Phoenix feat. Guest $it" else "Phoenix" }))
+        assertNull(source(songs(100), parse("""{"type":"album","id":"Songs"}""")))
+        assertNull(source(songs(100), parse("""{"type":"queue","id":"Top Tracks"}""")))
+        assertNull(source(songs(100), null))
+        // A player that names the list is taken at its word, however many songs it sends.
+        val named = """"type":"queue","id":"Songs","libraryQueue":{"source":"all","query":"love","status":"monitored","sort":"name""""
+        assertEquals(
+            LibrarySource(parse("""{"source":"all","query":"love","status":"monitored"}""")),
+            source(songs(37), parse("""{$named,"partial":true}}""")),
+        )
+        assertNull(source(songs(100), parse("""{$named,"hasMore":false}}""")))
+    }
+
+    @Test fun `a searched list is known by what its songs share`() {
+        fun results(vararg of: Track) = List(100) { of[it % of.size].copy(key = "lib:$it") }
+        val songsList = parse("""{"type":"queue","id":"Songs","label":"Songs"}""")
+        fun source(songs: List<Track>) = stretchSource(songsList, songs) { false }
+
+        // Found in a title, an artist and an album, whatever the case, accents and spaces.
+        val love = results(
+            song.copy(title = "Lovesong", artist = "The Cure", album = "Disintegration"),
+            song.copy(title = "Alone", artist = "Clóver", album = null),
+            song.copy(title = "Push", artist = "Jane Remover", album = "My LOVE"),
+        )
+        assertEquals(LibrarySource(query = "love"), source(love))
+        // Some were found by a name that doesn't come with them.
+        val hidden = List(100) { song.copy(key = "lib:x$it", title = "stay4ever $it", artist = "Powfu", album = null) }
+        assertEquals(LibrarySource(query = "love"), source(love.take(90).mapIndexed { i, it -> it.copy(title = it.title + i) } + hidden.take(10)))
+        val twoWords = results(
+            song.copy(title = "Dark Night", artist = "Phoenix", album = null),
+            song.copy(title = "Nightcall", artist = "Kavinsky", album = "Dark Star"),
+        )
+        assertEquals(setOf("dark", "night"), sharedSearch(twoWords)!!.split(" ").toSet())
+        assertNull(sharedSearch(listOf(song)))
+    }
+
+    @Test fun `a moved queue says where it came from`() {
+        val moved = ConnectJson.decodeFromJsonElement<ConnectTransfer>(parse("""{"source":{"type":"queue","id":"Songs","libraryQueue":{"favorite":true,"partial":true}}}"""))
+        assertEquals(LibrarySource(favorite = true), stretchSource(moved.source, emptyList()) { false })
+        assertNull(stretchSource(ConnectJson.decodeFromJsonElement<ConnectTransfer>(parse("""{"source":null}""")).source, listOf(song)) { false })
     }
 
     @Test fun `the roster names the account's players, leaving out one it can't read`() {

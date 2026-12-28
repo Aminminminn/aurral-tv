@@ -33,14 +33,29 @@ import java.util.concurrent.TimeUnit
 /** Every playable song of the Library, or the part [spec] picks in the terms of [AurralApi.libraryQueue]. */
 @kotlinx.serialization.Serializable
 data class LibrarySource(val spec: JsonObject) {
-    constructor(favorite: Boolean = false, status: String? = null, genre: String? = null) : this(
+    constructor(favorite: Boolean = false, status: String? = null, genre: String? = null, query: String? = null) : this(
         buildJsonObject {
             if (favorite) put("favorite", true)
             status?.let { put("status", it) }
             genre?.let { put("genre", it) }
+            query?.let { put("query", it) }
         },
     )
 }
+
+/**
+ * Whether [songs] are the queue of [known] ones, or a stretch of it, as when a phone hands back
+ * the queue it had from here: it sends as few as [STRETCH_LEAST] of them, and may have added a
+ * few. An album that happens to be in [known] is too short to count.
+ */
+fun isStretchOf(songs: Collection<String>, known: Collection<String>): Boolean {
+    val have = known.toSet()
+    val asked = songs.toSet()
+    if (have.isEmpty() || asked.size < minOf(have.size, STRETCH_LEAST)) return false
+    return asked.count { it in have } >= asked.size * 0.8
+}
+
+private const val STRETCH_LEAST = 20
 
 /** The app contract version this client is built against. */
 const val SUPPORTED_API_VERSION = 2

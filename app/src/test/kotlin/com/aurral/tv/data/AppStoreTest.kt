@@ -3,8 +3,11 @@ package com.aurral.tv.data
 import android.content.SharedPreferences
 import com.aurral.tv.core.AurralJson
 import com.aurral.tv.core.LibrarySource
+import com.aurral.tv.core.PlayQueue
+import com.aurral.tv.core.QueueTrack
 import com.aurral.tv.core.Session
 import com.aurral.tv.core.User
+import com.aurral.tv.core.toTrack
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,12 +47,41 @@ class AppStoreTest {
     @Test fun `what the saved queue came from is kept for each user`() {
         AppStore(prefs).apply {
             saveSession(ana)
-            queueSource = LibrarySource(favorite = true, genre = "jazz")
+            saveQueueSource(LibrarySource(favorite = true, genre = "jazz"), listOf("lib:1"))
         }
         val store = AppStore(prefs)
         assertEquals(LibrarySource(favorite = true, genre = "jazz"), store.queueSource)
         store.saveSession(ben)
         assertNull(store.queueSource)
+    }
+
+    @Test fun `a queue handed back by a phone is still known to come from the Library`() {
+        val all = LibrarySource()
+        val songs = (1..300).map { "lib:$it" }
+        AppStore(prefs).apply {
+            saveSession(ana)
+            saveQueueSource(all, songs)
+        }
+        val store = AppStore(prefs)
+        assertEquals(all, store.queueSourceOf(songs))
+        assertEquals(all, store.queueSourceOf(songs.subList(40, 60).shuffled()))
+        assertEquals(all, store.queueSourceOf(songs.take(100) + "lib:999"))
+        // An album from it, and something else altogether.
+        assertNull(store.queueSourceOf(songs.take(12)))
+        assertNull(store.queueSourceOf((500..600).map { "lib:$it" }))
+        store.saveQueueSource(null, songs)
+        assertNull(store.queueSourceOf(songs))
+    }
+
+    @Test fun `a queue picked up again is known by who saved it, or else by its songs`() {
+        fun queue(by: String, ids: IntRange) = PlayQueue(changedBy = by, tracks = ids.map { QueueTrack(id = "$it", streamPath = "/library/stream/1/$it") })
+        val store = AppStore(prefs).apply { saveSession(ana) }
+        val saved = queue("TV", 1..100)
+        store.saveQueueSource(LibrarySource(genre = "jazz"), saved.tracks.map { it.toTrack().key })
+        val jazz = LibrarySource(genre = "jazz")
+        assertEquals("Saved by this TV, however short", jazz, store.sourceOf(queue("TV", 1..5), "TV"))
+        assertEquals("A phone handed it back", jazz, store.sourceOf(queue("Phone", 31..80), "TV"))
+        assertNull("The phone's own", store.sourceOf(queue("Phone", 501..560), "TV"))
     }
 
     @Test fun `settings outlast signing out and closing the app`() {
