@@ -38,7 +38,7 @@ class PlaylistCovers(private val api: () -> AurralApi?, private val loader: () -
         val key = MemoryCache.Key("covers:$address:$side")
         loader().memoryCache?.get(key)?.let { return SuccessResult(it.image, chain.request, DataSource.MEMORY_CACHE, key) }
 
-        val asked = address.substringBefore("w=")
+        val asked = address.substringBefore("w=").trimEnd('&', '?')
         val covers = known[asked] ?: run {
             val served = chain.proceed()
             if (served !is ErrorResult) return served
@@ -50,23 +50,24 @@ class PlaylistCovers(private val api: () -> AurralApi?, private val loader: () -
         val picture = draw(chain.request, covers, side)
             ?: return ErrorResult(null, chain.request, NoSuchElementException("No covers in the playlist"))
         val image = picture.asImage()
-        loader().memoryCache?.set(key, MemoryCache.Value(image))
+        if (chain.request.memoryCachePolicy.writeEnabled) loader().memoryCache?.set(key, MemoryCache.Value(image))
         return SuccessResult(image, chain.request, DataSource.NETWORK, key)
     }
 
     /** Four covers two by two, or the first alone when there are fewer. Albums without one are passed over. */
     private suspend fun draw(request: ImageRequest, covers: List<String>, side: Int): Bitmap? {
-        val found = ArrayList<Bitmap>()
+        val found = ArrayList<Pair<String, Bitmap>>()
         for (some in covers.chunked(4)) {
-            found += coroutineScope { some.map { async { cover(request, it, side / 2) } }.awaitAll() }.filterNotNull()
+            found += coroutineScope { some.map { async { cover(request, it, side / 2)?.let { cover -> it to cover } } }.awaitAll() }.filterNotNull()
             if (found.size >= 4) break
         }
         if (found.isEmpty()) return null
-        if (found.size < 4) return found.first()
+        // Alone it fills the whole picture, for which half its size is too small.
+        if (found.size < 4) return found.first().let { (address, small) -> cover(request, address, side) ?: small }
         val half = side / 2
         val whole = Bitmap.createBitmap(half * 2, half * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(whole)
-        found.take(4).forEachIndexed { place, cover ->
+        found.take(4).forEachIndexed { place, (_, cover) ->
             val left = place % 2 * half
             val top = place / 2 * half
             val edge = minOf(cover.width, cover.height)
@@ -79,14 +80,15 @@ class PlaylistCovers(private val api: () -> AurralApi?, private val loader: () -
     private suspend fun cover(request: ImageRequest, address: String, px: Int): Bitmap? {
         val url = artworkUrl(api(), address, px) ?: return null
         // Not a hardware bitmap: those can't be drawn onto another.
-        val asked = ImageRequest.Builder(request.context).data(url).size(px, px).allowHardware(false).build()
+        val asked = ImageRequest.Builder(request.context).data(url).size(px, px)
+            .memoryCachePolicy(request.memoryCachePolicy).allowHardware(false).build()
         return loader().execute(asked).image?.toBitmap()
     }
 
     private companion object {
         val ARTWORK = Regex("/api/playlists/artwork/([^/?]+)")
 
-        /** Enough for a card or a page; Home's backdrop is drawn soft anyway. */
-        const val SIDE = 640
+        /** Enough for the largest, the one at the top of Home. */
+        const val SIDE = 1280
     }
 }

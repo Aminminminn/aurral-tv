@@ -51,7 +51,7 @@ keyPassword=...
 
    ```sh
    adb connect <tv-address>:5555
-   adb install -r aurral-tv-1.0.1.apk            # or app/build/outputs/apk/release/app-release.apk
+   adb install -r aurral-tv-1.0.2.apk            # or app/build/outputs/apk/release/app-release.apk
    ```
 
    The first time, the TV asks whether to trust this computer.
@@ -94,7 +94,7 @@ These switches are set with `adb shell setprop`, before the app starts, and are 
 | `log.tag.AurralSilent DEBUG` | Plays without sound, whatever the TV's volume |
 | `log.tag.AurralFocus DEBUG` | Writes where focus goes to `adb logcat -s AurralFocus` |
 
-`./gradlew :app:assembleRelease -Pwalk` builds a release that can work itself with the remote's keys, for measuring how smoothly it scrolls and for random walks; see `app/src/walk`. The results of the last full round are in [docs/evidence](docs/evidence/README.md).
+`./gradlew :app:assembleRelease -Pwalk` builds a release that can work itself with the remote's keys, for measuring how smoothly it scrolls and for random walks; see `app/src/walk`. It installs beside the real app. The results of the last full round are in [docs/evidence](docs/evidence/README.md).
 
 ## How it is put together
 

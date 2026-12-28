@@ -162,12 +162,14 @@ object MediaItems {
 
 /**
  * An absolute artwork URL sized for [width]. Library covers resize on the
- * server, which keeps a TV's memory for the next screen.
+ * server, which keeps a TV's memory for the next screen. It has none between
+ * 512 and the whole picture, about 1,000 wide, which it sends when no width is asked for.
  */
 fun artworkUrl(api: AurralApi?, path: String?, width: Int): String? {
     val url = api?.resolve(path) ?: return path?.takeIf { it.startsWith("http") }
     val resizable = url.contains("/api/library/") || url.contains("/api/playlists/artwork/") ||
         url.contains("/api/discover/playlists/")
+    if (width > 512) return url.replace(ARTIST_CARD_PICTURE, "$1$ARTIST_LARGE")
     if (!resizable || url.contains("w=")) return url
     val size = when {
         width <= 128 -> 128
@@ -176,3 +178,9 @@ fun artworkUrl(api: AurralApi?, path: String?, width: Int): String? {
     }
     return url + (if ('?' in url) "&" else "?") + "w=$size"
 }
+
+/** An artist's picture by MBID, at the width [com.aurral.tv.core.artistImagePath] asks for a card. */
+private val ARTIST_CARD_PICTURE = Regex("(/api/artists/[^/?]+/image\\?w=)512$")
+
+/** Every source has a picture about this wide. For any wider the server sends the original, which can be many megabytes. */
+private const val ARTIST_LARGE = 960

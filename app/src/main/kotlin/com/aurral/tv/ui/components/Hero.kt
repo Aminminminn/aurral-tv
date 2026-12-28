@@ -29,11 +29,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.aurral.tv.ui.components.Text
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.Precision
@@ -48,6 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** What the top of a page says about the item in focus. */
 @Immutable
@@ -97,9 +100,19 @@ private val FAVORITES = listOf(Color(0xFF4D7C0F), Color(0xFF84CC16), Color(0xFFD
 /** The Favorites colors, for its cover and its hero. */
 internal fun favoritesBrush() = Brush.linearGradient(FAVORITES)
 
-/** Where the hero's picture is: the top right of the screen, under the top bar. */
+/** Where the hero's picture is, in dp: the top right of the screen, under the top bar. */
 private const val ART_WIDTH = 620
 private const val ART_HEIGHT = 350
+
+/** Pixels enough for colors alone. */
+private val SOFT_ART = IntSize(ART_WIDTH, ART_HEIGHT)
+
+/** The hero's picture in the screen's own pixels, but on a 4K screen no larger than covers come. */
+@Composable
+private fun sharpArt(): IntSize {
+    val scale = LocalDensity.current.density.coerceIn(1f, 2f)
+    return IntSize((ART_WIDTH * scale).roundToInt(), (ART_HEIGHT * scale).roundToInt())
+}
 
 /**
  * The picture of [info], at the top right of a page. It fades into the page to
@@ -113,13 +126,19 @@ private const val ART_HEIGHT = 350
 fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = false) {
     val context = LocalContext.current
     val api = LocalApi.current
-    val url = info?.artwork?.let { artworkUrl(api, it, if (soft) 128 else 512) }
+    val art = sharpArt()
+    val url = info?.artwork?.let { artworkUrl(api, it, if (soft) 128 else art.width) }
     var before by remember { mutableStateOf<ImageBitmap?>(null) }
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     val progress = remember { Animatable(1f) }
     LaunchedEffect(url, info?.cover) {
         if (info == null) return@LaunchedEffect
-        val next = if (info.cover == Cover.Favorites) washed(null) else url?.let { if (soft) softCover(context, it)?.let { cover -> washed(cover.asAndroidBitmap()) } else heroPicture(context, it) }
+        val next = when {
+            info.cover == Cover.Favorites -> washed(null, SOFT_ART)
+            url == null -> null
+            soft -> softCover(context, url)?.let { washed(it.asAndroidBitmap(), SOFT_ART) }
+            else -> heroPicture(context, url, art)
+        }
         if (next == null && picture == null) return@LaunchedEffect
         progress.snapTo(0f)
         before = picture
@@ -138,20 +157,22 @@ fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = fals
     )
 }
 
-private suspend fun heroPicture(context: Context, url: String): ImageBitmap? {
+private suspend fun heroPicture(context: Context, url: String, art: IntSize): ImageBitmap? {
     val request = ImageRequest.Builder(context).data(url)
-        .size(ART_WIDTH, ART_HEIGHT).scale(Scale.FILL).precision(Precision.INEXACT)
+        .size(art.width, art.height).scale(Scale.FILL).precision(Precision.INEXACT)
+        // As large as the covers of a whole shelf, which would have to make room for it.
+        .memoryCachePolicy(CachePolicy.READ_ONLY)
         // Its pixels are drawn from, which a picture in the graphics card's memory doesn't allow.
         .allowHardware(false).build()
     val image = SingletonImageLoader.get(context).execute(request).image ?: return null
-    return washed(image.toBitmap())
+    return washed(image.toBitmap(), art)
 }
 
-/** [cover], or the Favorites colors without one, cropped to the hero's shape with its edges fading into the page. */
-private suspend fun washed(cover: Bitmap?): ImageBitmap = withContext(Dispatchers.Default) {
-    val w = ART_WIDTH.toFloat()
-    val h = ART_HEIGHT.toFloat()
-    val out = Bitmap.createBitmap(ART_WIDTH, ART_HEIGHT, Bitmap.Config.ARGB_8888)
+/** [cover], or the Favorites colors without one, cropped to [art] with its edges fading into the page. */
+private suspend fun washed(cover: Bitmap?, art: IntSize): ImageBitmap = withContext(Dispatchers.Default) {
+    val w = art.width.toFloat()
+    val h = art.height.toFloat()
+    val out = Bitmap.createBitmap(art.width, art.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     if (cover != null) {

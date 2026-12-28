@@ -32,8 +32,8 @@ android {
         applicationId = "fr.aminminminn.aurraltv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
     }
 
     signingConfigs {
@@ -64,8 +64,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // The release with src/walk in it, which works the app by itself for measurements.
+    // The release with src/walk in it, which works the app by itself for measurements. It installs beside the real one.
     if (providers.gradleProperty("walk").isPresent) {
+        buildTypes.getByName("release").applicationIdSuffix = ".walk"
         sourceSets.getByName("release") {
             kotlin.directories.add("src/walk/kotlin")
             manifest.srcFile("src/walk/AndroidManifest.xml")
