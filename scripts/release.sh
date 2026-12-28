@@ -77,7 +77,8 @@ prepare() {
     local badging signer
     badging=$("$tools/aapt2" dump badging "$BUILT" | sed -n 1p)
     [[ $badging == *"name='com.aurral.tv' versionCode='$(version_code)' versionName='$VERSION'"* ]] || fail "the APK is something else: $badging"
-    signer=$("$tools/apksigner" verify --print-certs "$BUILT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+    # Every signer, however this version of the tools words it.
+    signer=$("$tools/apksigner" verify --print-certs "$BUILT" | sed -nE 's/^(Signer #|V[0-9.]+ Signer).*certificate SHA-256 digest: //p' | sort -u)
     [ "$signer" = "$CERTIFICATE" ] || fail "the APK isn't signed with the release key, so TVs would refuse it."
     [ -z "$(git status --porcelain)" ] || fail "the build changed files in the repository."
 
