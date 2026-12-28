@@ -83,6 +83,7 @@ fun AppRoot(player: PlayerController, nowPlayingRequests: Int) {
                     }
                 }
             }
+            WatchForUpdates()
             MenuDialog(menu)
             ToastHost(app.toaster)
         }
@@ -145,6 +146,8 @@ private fun AppShell(nav: Navigator, player: PlayerController) {
             }
         }
     }
+
+    UpdatePrompt(calm = nav.stack.size == 1 && nav.current == Route.Home && !player.isPlaying)
 
     // Something always has focus: a page whose item in focus went away gives it to another, or to the top bar.
     var anyFocus by remember { mutableStateOf(false) }

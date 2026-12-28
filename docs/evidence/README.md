@@ -103,3 +103,25 @@ MB  145 159 163 146 144 148 140 168 150 147 143 151
 | D1 | All tests pass, with new ones for shelves, Back and focus | **Pass** | 154 tests, 0 failed, 0 skipped, with `LiveServerTest` against the nightly. 19 are new, among them: five shelves and ten cards at one place (`PinnedShelvesTest`), Back returning to the same album and artist, Back and Down around the top bar (`ScreensTest`). |
 | D2 | No secret, personal data or reference capture in the history; notices present | **Pass** | Searched every added line and every path in the history for keys, passwords, addresses, names and captures. Only the application ID and the test server's own password turned up. Notices for Aurral, Lucide, Figtree and the libraries are in `THIRD_PARTY_NOTICES.md` and in the app. |
 | D3 | README covers building, installing, updating and the test server | **Pass** | Its commands are the ones used here, and its table of the remote was checked on the Stick. |
+
+## Updating itself (1.1.0)
+
+Tried on the Fire Stick (Fire OS 7) on 28 December 2026 with a copy of the app under another package name (`-Pwalk`) and a pretend GitHub (`-PupdateFrom=http://localhost:3103 -PasVersion=1.1.1`), signed with the release key. Three updates, one after another, without `adb`.
+
+| Check | Result |
+| --- | --- |
+| Opened, with a newer version out | Downloaded, and the question came about 5 s after opening |
+| Not allowed to install yet | Aurral explains it and opens the TV's page; coming back with Back, it goes on by itself |
+| Installed | Back on Home 12 s after "Install", signed in, "Aurral is now version 1.1.4" |
+| Compiled while installing | Yes: 14.9 MB of compiled code, against 0.1 MB without the `.dm` file |
+| "Later", then opened again the same day | No question. `UpdaterTest` checks this and that it asks again after a day |
+| Cancel, or Back, at the TV's own question | Aurral is as before, and the update stays under Settings |
+| Music playing | Downloads, doesn't ask. The question came when the music was paused |
+| Damaged download, another key, another app, a file from elsewhere | Refused (`UpdaterTest`, against a pretend GitHub) |
+
+One mistake was found this way: the question could come behind the screensaver and count as asked. Aurral now asks only while it is on screen.
+
+Android 12 and newer, where updates may need no question from the TV, could not be tried: there is no such TV here.
+
+![The question on Home](update-offer.jpg)
+![The rows in Settings](update-settings.jpg)

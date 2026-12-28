@@ -2,7 +2,7 @@
 
 An unofficial app for [Aurral](https://github.com/lklynet/aurral) on Fire TV, Google TV and Android TV, with an interface in the style of Spotify's TV app: a picture and a few words about the item in focus, rows that move past a fixed outline, and Now Playing over a full-screen photo.
 
-It is a fork of [Aurral TV by hjman65](https://github.com/hjman65/Aurral-Google-TV) (v0.6.6). Playback and the connection to the server are hjman65's; the interface is new. Not affiliated with or endorsed by Aurral, Aurral Pocket, Aurral TV or Spotify.
+**This is a fork of [Aurral TV by hjman65](https://github.com/hjman65/Aurral-Google-TV) (v0.6.6).** Playback and the connection to the server are hjman65's; the interface is new. Not affiliated with or endorsed by Aurral, Aurral Pocket, Aurral TV or Spotify.
 
 | | |
 | --- | --- |
@@ -47,24 +47,29 @@ keyPassword=...
 ## Installing
 
 1. On the Fire Stick, turn on **Settings → My Fire TV → Developer options → ADB debugging**. (On Google TV: **Settings → System → About**, press OK on the build seven times, then **Developer options → USB** or **Network debugging**.)
-2. Download the APK from the [latest release](https://github.com/Aminminminn/aurral-tv/releases/latest), or build it as above. On the computer, with `adb` from the Android SDK's `platform-tools`:
+2. Download `aurral-tv.apk` and the profile for your TV from the [latest release](https://github.com/Aminminminn/aurral-tv/releases/latest): `aurral-tv-android9.dm` for Fire OS 7 and 8 and Android 9 to 11, `aurral-tv-android12.dm` for anything newer. Rename the profile to `aurral-tv.dm`. On the computer, with `adb` from the Android SDK's `platform-tools`:
 
    ```sh
    adb connect <tv-address>:5555
-   adb install -r aurral-tv-1.0.2.apk            # or app/build/outputs/apk/release/app-release.apk
+   adb install-multiple -r aurral-tv.apk aurral-tv.dm
    ```
 
-   The first time, the TV asks whether to trust this computer.
-3. Open **Aurral** on the TV and wait ten seconds. Then have the TV compile it:
-
-   ```sh
-   adb shell cmd package compile -m speed-profile -f fr.aminminminn.aurraltv
-   ```
-
-   The TV does this by itself during its first night. Until then the app takes twice as long to start, and drops frames while it scrolls.
+   The first time, the TV asks whether to trust this computer. The profile has the TV compile the app right away. Without it (`adb install -r aurral-tv.apk`), the app takes twice as long to start and drops frames while it scrolls, until the TV compiles it during its first night.
+3. Open **Aurral** on the TV.
 4. Sign in with your server's address, then your username and password or a pairing code.
 
-**Updating** is the same: raise `versionCode` and `versionName` in `app/build.gradle.kts`, build, then steps 2 and 3. Your sign-in and settings are kept. The app doesn't look for updates by itself.
+## Updates
+
+The app updates itself from this repository's releases. It looks for a new version when it opens and every six hours, downloads it, and asks on Home, when nothing is playing, whether to install it. You stay signed in.
+
+- The first time, the TV wants you to allow Aurral to install apps. The app takes you to that page.
+- Fire OS, and Android before 12, ask once more at each update. That is Android's rule for apps from outside its store.
+- **Settings → About** has a switch for it, and **Check for updates** to look at once.
+- The app talks only to GitHub for this, and sends nothing about you or your server. It installs only what is signed with the same key as itself.
+
+An app you built yourself, with your own key, refuses these updates. Versions before 1.1.0 can't update themselves, and need `adb` one last time.
+
+**Making a release:** raise `versionCode` and `versionName` in `app/build.gradle.kts` and commit, then run `scripts/release.sh prepare` and `scripts/release.sh publish notes.md`. It checks the tests, the signature and the download.
 
 ## The test server
 

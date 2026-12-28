@@ -1,5 +1,6 @@
 package com.aurral.tv.data
 
+import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import com.aurral.tv.core.AurralJson
 import com.aurral.tv.core.LibrarySource
@@ -176,6 +177,30 @@ class AppStore(private val prefs: SharedPreferences) {
         get() = prefs.getString(KEY_HELD_PLAYS, null)
         set(value) = prefs.edit().putString(KEY_HELD_PLAYS, value).apply()
 
+    private val _autoUpdate = MutableStateFlow(prefs.getBoolean(KEY_AUTO_UPDATE, true))
+    /** Whether this TV looks for new versions by itself, for every user of it. */
+    val autoUpdate: StateFlow<Boolean> = _autoUpdate.asStateFlow()
+
+    fun setAutoUpdate(on: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE, on).apply()
+        _autoUpdate.value = on
+    }
+
+    /** The version last offered, and when. */
+    var updateAsked: Pair<String?, Long>
+        get() = prefs.getString(KEY_UPDATE_ASKED, null) to prefs.getLong(KEY_UPDATE_ASKED_AT, 0)
+        set(value) = prefs.edit().putString(KEY_UPDATE_ASKED, value.first).putLong(KEY_UPDATE_ASKED_AT, value.second).apply()
+
+    /** The version to install as soon as the user has allowed this app to. */
+    var updateWanted: String?
+        get() = prefs.getString(KEY_UPDATE_WANTED, null)
+        set(value) = prefs.edit().putString(KEY_UPDATE_WANTED, value).apply()
+
+    /** The version Android was given to install. Written at once, as the app is closed for it. */
+    var updatingTo: String?
+        get() = prefs.getString(KEY_UPDATING_TO, null)
+        @SuppressLint("ApplySharedPref") set(value) { prefs.edit().putString(KEY_UPDATING_TO, value).commit() }
+
     /** Four hex digits made once, to tell this TV from another of the same name. */
     val deviceTag: String by lazy {
         prefs.getString(KEY_DEVICE_TAG, null) ?: "%04x".format(Locale.ROOT, Random.nextInt(0x10000)).also {
@@ -225,6 +250,11 @@ class AppStore(private val prefs: SharedPreferences) {
         const val KEY_ACCOUNTS = "accounts"
         const val KEY_DEVICE_TAG = "deviceTag"
         const val KEY_HELD_PLAYS = "heldPlays"
+        const val KEY_AUTO_UPDATE = "autoUpdate"
+        const val KEY_UPDATE_ASKED = "updateAsked"
+        const val KEY_UPDATE_ASKED_AT = "updateAskedAt"
+        const val KEY_UPDATE_WANTED = "updateWanted"
+        const val KEY_UPDATING_TO = "updatingTo"
 
         /** In place of a user's key: settings for whoever signs in next. */
         const val NEXT_USER = ""

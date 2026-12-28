@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import android.app.SearchManager
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +58,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         player.connect()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        aurralApp.updater.resumed()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        aurralApp.lastKeyAt = SystemClock.uptimeMillis()
     }
 
     override fun onStop() {

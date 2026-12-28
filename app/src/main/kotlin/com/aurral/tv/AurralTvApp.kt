@@ -24,6 +24,7 @@ import com.aurral.tv.core.forSession
 import com.aurral.tv.data.AppStore
 import com.aurral.tv.data.Favorites
 import com.aurral.tv.data.PlaylistCovers
+import com.aurral.tv.data.Updater
 import com.aurral.tv.data.QueryCache
 import com.aurral.tv.playback.QueueOrder
 import com.aurral.tv.ui.components.Toaster
@@ -55,6 +56,10 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
     val cache = QueryCache()
     val favorites = Favorites()
     val toaster = Toaster()
+    val updater by lazy { Updater(this, scope) }
+
+    /** When a key of the remote was last pressed, in [android.os.SystemClock.uptimeMillis]. */
+    @Volatile var lastKeyAt = 0L
 
     /** The TV's own name, as its settings show it. */
     val deviceName: String

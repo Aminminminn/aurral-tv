@@ -32,8 +32,14 @@ android {
         applicationId = "fr.aminminminn.aurraltv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
+
+        // Where the app looks for updates. A measuring build can be pointed at a pretend GitHub, to try updating itself.
+        val pretend = providers.gradleProperty("updateFrom").orNull?.takeIf { providers.gradleProperty("walk").isPresent }
+        buildConfigField("String", "UPDATE_FEED", "\"${pretend?.let { "$it/latest.json" } ?: "https://api.github.com/repos/Aminminminn/aurral-tv/releases/latest"}\"")
+        buildConfigField("String", "UPDATE_DOWNLOADS", "\"${pretend ?: "https://github.com/Aminminminn/aurral-tv/releases/download"}/\"")
+        providers.gradleProperty("asVersion").orNull?.takeIf { providers.gradleProperty("walk").isPresent }?.let { versionName = it; versionCode = 100 + it.substringAfterLast('.').toInt() }
     }
 
     signingConfigs {

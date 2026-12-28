@@ -37,6 +37,7 @@ import androidx.tv.material3.SwitchDefaults
 import com.aurral.tv.ui.components.Text
 import com.aurral.tv.BuildConfig
 import com.aurral.tv.core.normalizeDiscoverLayout
+import com.aurral.tv.data.Updater
 import com.aurral.tv.data.query
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.Icons
@@ -48,6 +49,7 @@ import com.aurral.tv.ui.LocalSession
 import com.aurral.tv.ui.components.MenuItem
 import com.aurral.tv.ui.components.ScreenPadding
 import com.aurral.tv.ui.components.SectionTitle
+import com.aurral.tv.ui.components.offerUpdate
 import com.aurral.tv.ui.nav.Route
 import kotlinx.coroutines.launch
 
@@ -173,6 +175,15 @@ fun SettingsScreen() {
                 focusKey = "settings:version",
             )
         }
+        item("updates") { UpdateRow() }
+        item("autoupdate") {
+            val automatic by app.store.autoUpdate.collectAsState()
+            SettingSwitch(
+                "Automatic updates",
+                "Looks for a new version on GitHub, downloads it, and asks before installing.",
+                automatic, "settings:autoupdate", onChange = app.store::setAutoUpdate,
+            )
+        }
         item("licences") {
             SettingRow(
                 "Licences",
@@ -214,6 +225,36 @@ fun SettingsScreen() {
             )
         }
     }
+}
+
+/** Looks for a new version now, or installs the one that was found. */
+@Composable
+private fun UpdateRow() {
+    val updater = LocalApp.current.updater
+    val menu = LocalMenu.current
+    val state by updater.state.collectAsState()
+    val (title, body) = when (val now = state) {
+        Updater.State.Idle -> "Check for updates" to "Looks for a new version on GitHub."
+        Updater.State.Checking -> "Checking for updates…" to "Asking GitHub for the latest version."
+        is Updater.State.UpToDate -> "Up to date" to "${now.version} is the latest version. Press OK to check again."
+        is Updater.State.Downloading -> "Downloading ${now.version}…" to "You can carry on meanwhile."
+        is Updater.State.Ready -> "Install ${now.update.version}" to "The new version is ready. Music stops while it installs."
+        is Updater.State.Installing -> "Installing ${now.version}…" to "Say yes if the TV asks."
+        is Updater.State.Failed -> "Couldn't update" to now.message
+    }
+    SettingRow(
+        title, "settings:updates",
+        onClick = {
+            when (val now = state) {
+                is Updater.State.Ready -> menu.offerUpdate(updater, now.update)
+                Updater.State.Idle, is Updater.State.UpToDate, is Updater.State.Failed -> updater.check()
+                else -> Unit
+            }
+        },
+        value = (state as? Updater.State.Downloading)?.let { "${it.percent} %" },
+        body = body,
+        icon = Icons.Download,
+    )
 }
 
 internal const val PAGE_ACCOUNT = "account"
