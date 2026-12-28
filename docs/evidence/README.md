@@ -117,6 +117,7 @@ Tried on the Fire Stick (Fire OS 7) on 28 December 2026 with a copy of the app u
 | "Later", then opened again the same day | No question. `UpdaterTest` checks this and that it asks again after a day |
 | Cancel, or Back, at the TV's own question | Aurral is as before, and the update stays under Settings |
 | Music playing | Downloads, doesn't ask. The question came when the music was paused |
+| The real GitHub, after 1.1.0 was released | A copy calling itself 1.0.100 found 1.1.0, downloaded it, and its SHA-256 matched. It then refused it, rightly: the copy has another package name |
 | Damaged download, another key, another app, a file from elsewhere | Refused (`UpdaterTest`, against a pretend GitHub) |
 
 One mistake was found this way: the question could come behind the screensaver and count as asked. Aurral now asks only while it is on screen.

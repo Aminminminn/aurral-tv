@@ -88,7 +88,15 @@ publish() {
         sleep 5
     done
     [ -n "${run:-}" ] || fail "GitHub hasn't started its tests. Nothing is published."
-    gh run watch "$run" -R "$REPO" --exit-status --interval 15 >/dev/null || fail "GitHub's tests failed, so nothing is published: gh run view $run -R $REPO --log-failed"
+    # Asked again and again rather than watched: a moment without a connection isn't a failed test.
+    local result=
+    for _ in $(seq 80); do
+        result=$(gh run view "$run" -R "$REPO" --json status,conclusion --jq 'select(.status == "completed").conclusion' 2>/dev/null || true)
+        [ -z "$result" ] || break
+        sleep 15
+    done
+    [ -n "$result" ] || fail "GitHub's tests didn't end within 20 minutes, so nothing is published. Try publishing again later."
+    [ "$result" = success ] || fail "GitHub's tests ended with \"$result\", so nothing is published: gh run view $run -R $REPO --log-failed"
 
     say "Publishing $TAG"
     # As a draft until every file is there, so that no TV finds half a release.
