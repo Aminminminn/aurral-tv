@@ -4,6 +4,7 @@
 
 - **App:** the release build, version 1.0.0 (1), compiled on the TV as the README describes. APK: 3,131,225 bytes, SHA-256 `c173c8d152edd3dddb4a8b12603a22f10edb41294deb52c3523a63d1329132bd`.
 - **Since then:** 1.0.1 (2) only changed the icon and the banner. Tests and lint pass; the checks on the TV were not repeated.
+- **1.0.2 (3)** made the large picture at the top of Home and of artists sharp. 160 tests and lint pass. On the TV, with photos of 1,000 pixels as covers, scrolling Home with `-Pwalk` gave 5.7 % late frames on the first pass and 2.4 % on the second (the version before: 6.0 % and 3.3 %), and 84 MB PSS after 23 pictures (before: 115 MB). The other checks were not repeated.
 - **Server:** Aurral 3.5.2, then `nightly` (3.5.3-nightly.20261227.1751).
 - **Final build** below means exactly that APK. Where a check ran on an earlier build of the same day, it says so. The last change after most checks only gave albums started by voice their artist.
 - Keys were sent with `adb shell input keyevent`, as the remote would. "Player" is the state Android's media session reports.
