@@ -174,9 +174,11 @@ fun HomeScreen() {
                             icon = Icons.Play,
                             artwork = track.artworkUrl,
                             onClick = {
-                                // Saved by this TV, shuffle can still draw from all of what it came from.
-                                val source = app.store.queueSource.takeIf { queue.changedBy == app.connectWriterId }
-                                player.play(queue.tracks.map { it.toTrack() }, queue.currentIndex, startPositionMs = queue.positionMs, source = source)
+                                val tracks = queue.tracks.map { it.toTrack() }
+                                // From this TV, shuffle can still draw from all of what it came from,
+                                // also when a phone has had the queue since.
+                                val source = if (queue.changedBy == app.connectWriterId) app.store.queueSource else app.store.queueSourceOf(tracks.map { it.key })
+                                player.play(tracks, queue.currentIndex, startPositionMs = queue.positionMs, source = source)
                                 nav.push(Route.NowPlaying)
                             },
                             focusKey = "resume",

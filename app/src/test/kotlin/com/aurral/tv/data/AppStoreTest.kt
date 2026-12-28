@@ -44,12 +44,30 @@ class AppStoreTest {
     @Test fun `what the saved queue came from is kept for each user`() {
         AppStore(prefs).apply {
             saveSession(ana)
-            queueSource = LibrarySource(favorite = true, genre = "jazz")
+            saveQueueSource(LibrarySource(favorite = true, genre = "jazz"), listOf("lib:1"))
         }
         val store = AppStore(prefs)
         assertEquals(LibrarySource(favorite = true, genre = "jazz"), store.queueSource)
         store.saveSession(ben)
         assertNull(store.queueSource)
+    }
+
+    @Test fun `a queue handed back by a phone is still known to come from the Library`() {
+        val all = LibrarySource()
+        val songs = (1..300).map { "lib:$it" }
+        AppStore(prefs).apply {
+            saveSession(ana)
+            saveQueueSource(all, songs)
+        }
+        val store = AppStore(prefs)
+        assertEquals(all, store.queueSourceOf(songs))
+        assertEquals(all, store.queueSourceOf(songs.subList(40, 60).shuffled()))
+        assertEquals(all, store.queueSourceOf(songs.take(100) + "lib:999"))
+        // An album from it, and something else altogether.
+        assertNull(store.queueSourceOf(songs.take(12)))
+        assertNull(store.queueSourceOf((500..600).map { "lib:$it" }))
+        store.saveQueueSource(null, songs)
+        assertNull(store.queueSourceOf(songs))
     }
 
     @Test fun `settings outlast signing out and closing the app`() {
