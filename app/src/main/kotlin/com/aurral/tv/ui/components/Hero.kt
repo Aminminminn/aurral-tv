@@ -45,6 +45,7 @@ import com.aurral.tv.playback.artworkUrl
 import com.aurral.tv.ui.AurralColors
 import com.aurral.tv.ui.HeroBody
 import com.aurral.tv.ui.LocalApi
+import com.aurral.tv.ui.LocalApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -64,6 +65,8 @@ data class HeroInfo(
     val eyebrow: String? = null,
     /** In place of artwork, a wash of the Favorites colors. */
     val cover: Cover = Cover.Artwork,
+    /** Whether [artwork] is of an artist, whose face is near its top. */
+    val person: Boolean = false,
 )
 
 /** The hero of a page with one. Cards say what it is to show as they get focus. */
@@ -126,6 +129,7 @@ private fun sharpArt(): IntSize {
 fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = false) {
     val context = LocalContext.current
     val api = LocalApi.current
+    val large = LocalApp.current.largePictures
     val art = sharpArt()
     val url = info?.artwork?.let { artworkUrl(api, it, if (soft) 128 else art.width) }
     var before by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -133,18 +137,26 @@ fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = fals
     val progress = remember { Animatable(1f) }
     LaunchedEffect(url, info?.cover) {
         if (info == null) return@LaunchedEffect
+        suspend fun changeOver(next: ImageBitmap?) {
+            progress.snapTo(0f)
+            before = picture
+            picture = next
+            progress.animateTo(1f, tween(300, easing = LinearEasing))
+            before = null
+        }
+        val top = if (info.person) FACE_TOP else COVER_TOP
+        var sharp = soft
         val next = when {
             info.cover == Cover.Favorites -> washed(null, SOFT_ART)
             url == null -> null
             soft -> softCover(context, url)?.let { washed(it.asAndroidBitmap(), SOFT_ART) }
-            else -> heroPicture(context, url, art)
+            else -> large.known(url, art.width)?.let { heroPicture(context, it, art, top) }?.also { sharp = true } ?: heroPicture(context, url, art, top)
         }
         if (next == null && picture == null) return@LaunchedEffect
-        progress.snapTo(0f)
-        before = picture
-        picture = next
-        progress.animateTo(1f, tween(300, easing = LinearEasing))
-        before = null
+        changeOver(next)
+        // The one at hand is shown first, as looking for a larger one takes a moment.
+        if (next == null || url == null || sharp) return@LaunchedEffect
+        large.find(url, art.width)?.let { heroPicture(context, it, art, top) }?.let { changeOver(it) }
     }
     Spacer(
         Modifier.align(Alignment.TopEnd).size(ART_WIDTH.dp, ART_HEIGHT.dp).drawBehind {
@@ -157,7 +169,13 @@ fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = fals
     )
 }
 
-private suspend fun heroPicture(context: Context, url: String, art: IntSize): ImageBitmap? {
+/** How much of what is cut off a square picture comes off its top: with a cover, a little less than half. */
+private const val COVER_TOP = 0.4f
+
+/** Of an artist's photo hardly any, or it would be the face. */
+internal const val FACE_TOP = 0.1f
+
+private suspend fun heroPicture(context: Context, url: String, art: IntSize, top: Float): ImageBitmap? {
     val request = ImageRequest.Builder(context).data(url)
         .size(art.width, art.height).scale(Scale.FILL).precision(Precision.INEXACT)
         // As large as the covers of a whole shelf, which would have to make room for it.
@@ -165,11 +183,11 @@ private suspend fun heroPicture(context: Context, url: String, art: IntSize): Im
         // Its pixels are drawn from, which a picture in the graphics card's memory doesn't allow.
         .allowHardware(false).build()
     val image = SingletonImageLoader.get(context).execute(request).image ?: return null
-    return washed(image.toBitmap(), art)
+    return washed(image.toBitmap(), art, top)
 }
 
-/** [cover], or the Favorites colors without one, cropped to [art] with its edges fading into the page. */
-private suspend fun washed(cover: Bitmap?, art: IntSize): ImageBitmap = withContext(Dispatchers.Default) {
+/** [cover], or the Favorites colors without one, cropped to [art] with its edges fading into the page. [from] is the share of the crop taken off its top. */
+private suspend fun washed(cover: Bitmap?, art: IntSize, from: Float = COVER_TOP): ImageBitmap = withContext(Dispatchers.Default) {
     val w = art.width.toFloat()
     val h = art.height.toFloat()
     val out = Bitmap.createBitmap(art.width, art.height, Bitmap.Config.ARGB_8888)
@@ -180,8 +198,7 @@ private suspend fun washed(cover: Bitmap?, art: IntSize): ImageBitmap = withCont
         val cw = (w / scale).toInt().coerceAtMost(cover.width)
         val ch = (h / scale).toInt().coerceAtMost(cover.height)
         val left = (cover.width - cw) / 2
-        // A little above the middle, where faces are.
-        val top = ((cover.height - ch) * 0.4f).toInt()
+        val top = ((cover.height - ch) * from).toInt()
         canvas.drawBitmap(cover, Rect(left, top, left + cw, top + ch), RectF(0f, 0f, w, h), paint)
     } else {
         paint.shader = LinearGradient(0f, 0f, w, h, FAVORITES.map { it.toArgb() }.toIntArray(), null, Shader.TileMode.CLAMP)

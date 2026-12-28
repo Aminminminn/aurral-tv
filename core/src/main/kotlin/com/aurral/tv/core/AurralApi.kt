@@ -537,6 +537,10 @@ class AurralApi(
 
     suspend fun artistDetails(mbid: String): ArtistDetails = get("artists/${urlSegment(mbid)}", mapOf("mode" to "core"))
 
+    /** Where the artist's picture comes from, whatever the Library keeps of it; null without one. */
+    suspend fun artistPicture(mbid: String): String? =
+        get<ArtistPictures>("artists/${urlSegment(mbid)}/cover").images.firstNotNullOfOrNull { it.image }
+
     suspend fun artistPreview(mbid: String, artistName: String?): List<PreviewTrack> =
         get<PreviewTracksResponse>("artists/${urlSegment(mbid)}/preview", mapOf("artistName" to artistName)).tracks
 

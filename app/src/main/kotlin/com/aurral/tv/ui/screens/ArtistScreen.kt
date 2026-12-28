@@ -83,7 +83,7 @@ fun ArtistScreen(route: Route.Artist) {
 
     val artwork = lib?.artist?.coverUrl ?: mbid?.let { artistImagePath(it) }
     val genres = details?.data?.genres?.take(3)?.joinToString(", ")?.replaceFirstChar { it.uppercase() }
-    val about = HeroInfo(name, facts("Artist", if (inLibrary) "${albumCount(albums.size)} in your Library" else "Not in your Library", genres), bio, artwork)
+    val about = HeroInfo(name, facts("Artist", if (inLibrary) "${albumCount(albums.size)} in your Library" else "Not in your Library", genres), bio, artwork, person = true)
     val from = name to artwork
     val load: suspend (AurralApi) -> List<Track> = { api -> api.artistSongs(mbid, libraryId) }
     val player = LocalPlayer.current

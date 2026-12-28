@@ -266,6 +266,12 @@ data class ArtistDetails(
 )
 
 @Serializable
+data class ArtistPictures(val images: List<ArtistPicture> = emptyList())
+
+@Serializable
+data class ArtistPicture(val image: String? = null)
+
+@Serializable
 data class PreviewTrack(
     val id: String,
     val title: String = "",

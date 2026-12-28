@@ -118,7 +118,7 @@ fun CatalogArtistCard(mbid: String, name: String, image: String?, subtitle: Stri
         artwork = image ?: artistImagePath(mbid),
         round = true,
         onClick = { nav.push(Route.Artist(mbid = mbid, name = name)) },
-        hero = HeroInfo(name, facts("Artist", subtitle), artwork = image ?: artistImagePath(mbid)),
+        hero = HeroInfo(name, facts("Artist", subtitle), artwork = image ?: artistImagePath(mbid), person = true),
         focusKey = focusKey,
         modifier = modifier,
     )

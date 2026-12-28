@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,6 +68,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import com.aurral.tv.ui.components.Text
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.Lyrics
 import com.aurral.tv.core.Track
@@ -285,18 +289,38 @@ private fun ArtistPhoto(track: Track, show: Boolean) {
     if (!show) return
     CoverBackdrop(track.artworkUrl, api)
     Crossfade(candidates to url, Modifier.fillMaxSize(), tween(700), label = "photo") { (of, photo) ->
-        if (photo != null) {
-            AsyncImage(
-                model = photo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                // Faces are above the middle of a photo.
-                alignment = BiasAlignment(0f, -0.35f),
-                onError = { if (of === candidates) failed += 1 },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        if (photo != null) SharpeningPhoto(photo, onError = { if (of === candidates) failed += 1 })
     }
+}
+
+/** The photo at [url], with a larger version coming up over it if it is too small for the screen and there is one. */
+@Composable
+internal fun SharpeningPhoto(url: String, onError: () -> Unit) {
+    val context = LocalContext.current
+    val large = LocalApp.current.largePictures
+    val width = context.resources.displayMetrics.widthPixels.coerceAtMost(1920)
+    val larger by produceState(large.known(url, width), url) { if (value == null) value = large.find(url, width) }
+    var arrived by remember(larger) { mutableStateOf(false) }
+    val over by animateFloatAsState(if (arrived) 1f else 0f, tween(500), label = "larger photo")
+    if (over < 1f) Photo(url, onError = onError)
+    larger?.let { address ->
+        // As much memory as the covers of a few shelves, which would have to make room for it.
+        val request = remember(address) { ImageRequest.Builder(context).data(address).memoryCachePolicy(CachePolicy.READ_ONLY).build() }
+        Photo(request, Modifier.graphicsLayer { alpha = over; compositingStrategy = CompositingStrategy.ModulateAlpha }, onSuccess = { arrived = true })
+    }
+}
+
+@Composable
+private fun Photo(model: Any, modifier: Modifier = Modifier, onSuccess: () -> Unit = {}, onError: () -> Unit = {}) {
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        alignment = BiasAlignment(0f, 2 * FACE_TOP - 1),
+        onSuccess = { onSuccess() },
+        onError = { onError() },
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 /** The cover with the title and artist to its right, and whatever else has to be said about the song now. */

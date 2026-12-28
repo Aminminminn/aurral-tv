@@ -23,6 +23,7 @@ import com.aurral.tv.core.defaultHttpClient
 import com.aurral.tv.core.forSession
 import com.aurral.tv.data.AppStore
 import com.aurral.tv.data.Favorites
+import com.aurral.tv.data.LargePictures
 import com.aurral.tv.data.PlaylistCovers
 import com.aurral.tv.data.Updater
 import com.aurral.tv.data.QueryCache
@@ -57,6 +58,7 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
     val favorites = Favorites()
     val toaster = Toaster()
     val updater by lazy { Updater(this, scope) }
+    val largePictures by lazy { LargePictures(this, { api.value }) { SingletonImageLoader.get(this) } }
 
     /** When a key of the remote was last pressed, in [android.os.SystemClock.uptimeMillis]. */
     @Volatile var lastKeyAt = 0L

@@ -311,7 +311,7 @@ private fun Tile(tile: BrowseTile) {
         val color = TileColors[Math.floorMod(tile.name.lowercase().hashCode(), TileColors.size)]
         Box(Modifier.fillMaxSize().focusRing(focused, 4.dp).clip(shape).background(color)) {
             if (artwork != null) {
-                Artwork(artwork, Modifier.align(Alignment.BottomEnd).offset(12.dp, 8.dp).size(72.dp).graphicsLayer { rotationZ = 25f }, sizeHint = 72.dp, placeholder = Icons.Playlists)
+                Artwork(artwork, Modifier.align(Alignment.BottomEnd).offset(12.dp, 8.dp).size(72.dp).graphicsLayer { rotationZ = 25f; this.shape = RoundedCornerShape(1.dp); clip = true }, sizeHint = 72.dp, placeholder = Icons.Playlists)
             }
             Column(Modifier.padding(start = 9.dp, top = 9.dp).width(130.dp)) {
                 Text(tile.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

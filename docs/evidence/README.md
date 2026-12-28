@@ -140,3 +140,41 @@ The fix is hjman65's, from Aurral TV 0.6.7. Tried on the Fire Stick on 28 Decemb
 | An album, shuffled | Only the album | Only the album |
 
 179 tests, 0 failed, 0 skipped, with `LiveServerTest` against the test server.
+
+## Sharper pictures
+
+Found on 28 December 2026 by going through every page of 1.1.1 on the Fire Stick with a real Library, on a server at 3.5.3-nightly. Enlarging a picture leaves a regular trace in its pixels, from which the width it had can be worked out of a screenshot.
+
+| Picture | Had | Shown at | Why |
+| --- | --- | --- | --- |
+| Artist's photo on Now Playing, on Home and on their page | 500 | 1,920 and 1,240 | Aurral's catalogue keeps artists' photos 500 wide. A server that saved one earlier may have it at 1,000 |
+| Some album covers at the top of Home | 500 | 1,240 | The Library's own copy is that small |
+| Cards, lists, album pages | as large as shown | | Sharp |
+
+The app now shows what the server gives, and if that is too small looks for the same picture larger where it came from. Drawn on the PC as a 1080p TV would, with the test server and the real catalogue:
+
+| Check | Before | After |
+| --- | --- | --- |
+| The pillows, Now Playing | 500 | 1,200 |
+| Mariah Carey, Now Playing | 500 | larger than the page, 1,900 |
+| Three album covers, Home | 500 | 1,000 to 1,400 |
+| A cover that isn't the catalogue's | 500 | Stays |
+| Ten artists' photos on Aurral and Deezer | | The same photo, ten of ten |
+| Covers from two sources | | 11 that are the same score 0.95 to 1.00. Three other editions score 0.66 or less, and 210 pairs of different covers at most 0.56. The limit is 0.90 |
+| The same art, but cut or colored differently | | Stays small: one that isn't square in one source scores 0.78, and one is much greener in the Library than in the catalogue |
+
+An artist's photo is also cropped nearer its top, as faces were cut off, and the tilted covers in Search have smooth edges.
+
+Then on the Fire Stick itself, with a copy of the app beside the installed one, on the test server:
+
+| Check | Result |
+| --- | --- |
+| The pillows, Now Playing | Drawn from 1,200 (500 in 1.1.1), no face cut off |
+| Three artists' photos on Home, recorded while moving along the row | The larger one takes over about half a second after the first shows, and the picture doesn't move |
+| Late frames along 20 pictures on Home | 49, 50 and 54 in three runs; 42 and 42 for 1.1.1, measured the same day |
+| Late frames, moving fast | 47 to 63; 51 to 85 for 1.1.1 |
+| Memory after 20 pictures | 109 MB; 80 MB for 1.1.1 |
+| Tilted covers in Search | Smooth edges |
+| 359 random keys | No crash. The walk was to be 450, and was stopped as the TV was wanted |
+
+Some pictures stay blurry: Drake's photo is blurry itself, and the catalogue has nothing larger for some albums, or a different cover.
