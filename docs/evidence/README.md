@@ -141,7 +141,7 @@ The fix is hjman65's, from Aurral TV 0.6.7. Tried on the Fire Stick on 28 Decemb
 
 179 tests, 0 failed, 0 skipped, with `LiveServerTest` against the test server.
 
-## Sharper pictures
+## Sharper pictures (1.1.2)
 
 Found on 28 December 2026 by going through every page of 1.1.1 on the Fire Stick with a real Library, on a server at 3.5.3-nightly. Enlarging a picture leaves a regular trace in its pixels, from which the width it had can be worked out of a screenshot.
 
@@ -175,6 +175,6 @@ Then on the Fire Stick itself, with a copy of the app beside the installed one, 
 | Late frames, moving fast | 47 to 63; 51 to 85 for 1.1.1 |
 | Memory after 20 pictures | 109 MB; 80 MB for 1.1.1 |
 | Tilted covers in Search | Smooth edges |
-| 359 random keys | No crash. The walk was to be 450, and was stopped as the TV was wanted |
+| 450 random keys | No crash, and focus was never lost |
 
 Some pictures stay blurry: Drake's photo is blurry itself, and the catalogue has nothing larger for some albums, or a different cover.
