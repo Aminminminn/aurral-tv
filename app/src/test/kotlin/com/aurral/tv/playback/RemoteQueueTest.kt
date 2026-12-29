@@ -284,7 +284,6 @@ class RemoteQueueTest {
     }
 
     @Test fun `whatever a phone does, a song it removed stays away`() {
-        // Random, but the same every time.
         for (seed in listOf(105, 118, 135, 142, 240, 250, 290, 305, 335, 360, 365, 370, 380, 385, 390)) {
             wire(crossfadeSeconds = listOf(0, 3, 8)[seed % 3], autoplay = seed % 2 == 0)
             val found = session(Random(seed), withSource = seed % 5 == 0)
@@ -292,6 +291,9 @@ class RemoteQueueTest {
             unwire()
         }
     }
+
+    /** Whether a copy of [song] that has played is still in the queue: going back or repeating plays that one again. */
+    private fun hasPlayed(song: String) = player.items().take(player.currentMediaItemIndex).any { MediaItems.track(it)?.libraryTrackId == song }
 
     /** Sixty things a phone may ask, at random moments. Returns the removed songs that played after all. */
     private fun session(dice: Random, withSource: Boolean): List<String> {
@@ -314,12 +316,17 @@ class RemoteQueueTest {
             pass(dice.nextLong(0, 4_000), look)
             listen()
             when (dice.nextInt(23)) {
-                in 0..4 -> { val x = "${++fresh}"; added += x; drawnAtRandom = drawnAtRandom + x; ask(if (dice.nextBoolean()) "queue_next" else "add_to_queue", "tracks" to songs(listOf(x))) }
+                in 0..4 -> {
+                    val x = "${++fresh}"; added += x
+                    ask(if (dice.nextBoolean()) "queue_next" else "add_to_queue", "tracks" to songs(listOf(x)))
+                    // Not before: one drawn already when the phone queues it is the list's own, and stays.
+                    drawnAtRandom = drawnAtRandom + x
+                }
                 in 5..10 -> upNext().filter { it.second in added || dice.nextInt(4) == 0 }.randomOrNull(dice)?.let { (entry, song) ->
                     val with = if (dice.nextBoolean()) arrayOf("entryId" to "\"$entry\"") else arrayOf("entryId" to "\"$entry\"", "revision" to "$revision")
                     val at = "%.2f s, %.2f s before the end".format(now / 1000.0, (player.duration - player.currentPosition) / 1000.0)
                     val onNow = current()
-                    if (ask("remove_entry", *with) && onNow != song) { removed[song] = at; log += "        (that was song $song)" }
+                    if (ask("remove_entry", *with) && onNow != song && !hasPlayed(song)) { removed[song] = at; log += "        (that was song $song)" }
                 }
                 in 11..14 -> ask("seek", "position" to "${LENGTH_MS / 1000.0 - dice.nextDouble(0.2, 12.0)}")
                 15 -> ask("set_shuffle", "enabled" to "${!app.queueOrder.shuffled}")
@@ -329,7 +336,7 @@ class RemoteQueueTest {
                 20 -> {
                     val gone = upNext().map { it.second }.filter { it.toInt() < 900 }
                     if (ask("clear_upcoming", "revision" to "$revision")) {
-                        (gone - current()).forEach { if (it != null) removed[it] = "%.2f s, by clearing".format(now / 1000.0) }
+                        (gone - current()).filterNotNull().filterNot(::hasPlayed).forEach { removed[it] = "%.2f s, by clearing".format(now / 1000.0) }
                         undo = undoToken to gone
                         undoRevision = answerRevision
                     }

@@ -226,7 +226,11 @@ A listener queued a song from a phone, removed it, and it still played next. 29 
 | Stick: queue a song, shuffle on, remove it, shuffle off | It played next | It stayed away |
 | Stick: remove 19 songs Autoplay had picked, and let it pick again | It picked 2 of them again | None |
 | Stick: queue a song, then shuffle, five times | It was in the queue twice in 3 | In none |
+| PC: 600 sessions with a server that answers after up to 3, 15, 40 and 100 ms | Not tried | In none |
+| Stick: hear a song on shuffle that the list has too, then shuffle off, four times | Not tried | It was in the queue once |
 | Stick: remove a song about 8, 3, 1 and 0.4 s before the end of the playing one | It never played | It never played |
 | Stick: remove a song, and clear the queue, on the TV's own queue screen while shuffled, then shuffle off | Not tried | They stayed away |
 
-Three causes. Shuffling a list from the Library puts its songs aside, and turning shuffle off brought them all back, removed ones too. Shuffle also draws from the whole Library, and could draw a song the listener had queued a second time, so that one still played after the other was removed. And Autoplay could pick a removed song again.
+Four causes. Shuffling a list from the Library puts its songs aside, and turning shuffle off brought them all back, removed ones too. Shuffle also draws from the whole Library, and could draw a song the listener had queued a second time, so that one still played after the other was removed. A song heard while shuffled came back with the list as shuffle went off, so it was in the queue twice as well. And Autoplay could pick a removed song again.
+
+The last but one was found by GitHub's tests, whose computer is slower: the first attempt at this release stopped there.

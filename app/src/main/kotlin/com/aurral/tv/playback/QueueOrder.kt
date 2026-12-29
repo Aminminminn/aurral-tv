@@ -153,9 +153,12 @@ class QueueOrder {
             unshuffled(upcoming).partition { MediaItems.entryId(it) in above }.let { before = it.first; after = it.second }
         } else {
             val passed = past.mapTo(HashSet(), MediaItems::entryId)
+            // One that was drawn has been heard as well, though the list has it as an entry of its own.
+            val heard = past.filter { MediaItems.entryId(it) in drawn }.mapNotNullTo(HashSet()) { MediaItems.track(it)?.key }
+            val isToCome = { item: MediaItem -> MediaItems.entryId(item) !in passed && MediaItems.track(item)?.key !in heard }
             val known = drawn + (mixedIn + aside).map(MediaItems::entryId)
-            before = mixedIn.filter { MediaItems.entryId(it) !in passed }
-            after = aside.filter { MediaItems.entryId(it) !in passed } + upcoming.filter { MediaItems.entryId(it) !in known }
+            before = mixedIn.filter(isToCome)
+            after = aside.filter(isToCome) + upcoming.filter { MediaItems.entryId(it) !in known }
         }
         player.replaceUpcoming(after)
         if (before.isNotEmpty()) player.addMediaItems(0, before)

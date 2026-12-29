@@ -21,6 +21,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // The screen tests run the whole app, with its resources, on this computer.
         unitTests.isIncludeAndroidResources = true
+        // Says what a failed test expected, where only the log can be read.
+        unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     }
 
     namespace = "com.aurral.tv"

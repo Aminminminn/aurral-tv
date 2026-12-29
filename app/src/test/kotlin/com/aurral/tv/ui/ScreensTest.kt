@@ -463,6 +463,8 @@ class ScreensTest {
         press(Key.DirectionRight, times = 6)
         waitForFocus("hit:")
         val top = FocusLog.now
+        // What the wider catalog has comes in above the last line, so not below focus once that is there.
+        compose.waitUntil("the catalog's results", 10_000) { app.cache.get<Any>("${ana.serverUrl}|search|many") != null }
         goDownTo("hit:catartist:mbid-Many Others")
         assertEquals("the first line has gone off the top", emptyList<Any>(), compose.onAllNodes(hasText("Best match")).fetchSemanticsNodes())
         press(Key.DirectionCenter)
