@@ -32,8 +32,8 @@ android {
         applicationId = "fr.aminminminn.aurraltv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.2.1"
 
         // Where the app looks for updates. A measuring build can be pointed at a pretend GitHub, to try updating itself.
         val pretend = providers.gradleProperty("updateFrom").orNull?.takeIf { providers.gradleProperty("walk").isPresent }

@@ -167,13 +167,17 @@ class QueueOrder {
 
     /**
      * Puts [songs], drawn from all of [source], up next in place of the stretch of it the queue
-     * had. Songs the listener queued themselves stay, ahead of them.
+     * had. Songs the listener queued themselves stay, ahead of them, and aren't drawn a second
+     * time: they would still play after being taken out.
      */
     fun drawFrom(player: Player, songs: List<MediaItem>) {
         if (!shuffled || source == null || songs.isEmpty()) return
         val items = player.items()
         val (past, upcoming) = items.withIndex().partition { it.index <= player.currentMediaItemIndex }
         val own = upcoming.map { it.value }.filter { MediaItems.entryId(it).let { id -> id !in listed && id !in drawn } }
+        val queued = own.mapNotNullTo(HashSet()) { MediaItems.track(it)?.key }
+        val fresh = songs.filter { MediaItems.track(it)?.key !in queued }
+        if (fresh.isEmpty()) return
         if (drawn.isEmpty() && aside.isEmpty() && mixedIn.isEmpty()) {
             // Started shuffled: the list it started from is what comes back when shuffle goes off.
             val place = player.currentMediaItem?.let { original[MediaItems.entryId(it)] } ?: -1
@@ -182,9 +186,9 @@ class QueueOrder {
             mixedIn = above
             aside = below
         }
-        drawn = songs.mapTo(HashSet(), MediaItems::entryId)
-        original = orderOf(unshuffled(past.map { it.value }) + own + songs)
-        player.replaceUpcoming(own + songs)
+        drawn = fresh.mapTo(HashSet(), MediaItems::entryId)
+        original = orderOf(unshuffled(past.map { it.value }) + own + fresh)
+        player.replaceUpcoming(own + fresh)
     }
 
     /** [items] in the order they had before the shuffle. */

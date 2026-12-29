@@ -55,8 +55,8 @@ class RemoteQueueTest {
     @Volatile private var line: WebSocket? = null
     /** What Autoplay is offered, but for the songs it asks to leave out. */
     private var radio: List<String> = emptyList()
-    /** What shuffle draws from the Library: also songs the list has itself. */
-    private val drawnAtRandom = ((3..5) + (500..510)).map(Int::toString)
+    /** What shuffle draws from the Library: also songs the list has itself, and ones the listener queued. */
+    @Volatile private var drawnAtRandom = ((3..5) + (500..510)).map(Int::toString)
 
     private lateinit var player: ExoPlayer
     private lateinit var reporter: PlaybackReporter
@@ -244,12 +244,14 @@ class RemoteQueueTest {
 
     @Test fun `a song removed while shuffled doesn't come back as shuffle goes off`() {
         wire(crossfadeSeconds = 0, autoplay = false)
+        drawnAtRandom = drawnAtRandom + "77"
         playSongs()
         ask("queue_next", "tracks" to songs(listOf("77")))
         ask("set_shuffle", "enabled" to "true")
         until("Aurral's draw") { listen(); rows.any { it.second == "500" } }
         assertEquals("the listener's own song first", "77", upNext().first().second)
         assertTrue(removes("77"))
+        assertTrue("not drawn a second time", upNext().none { it.second == "77" })
         ask("set_shuffle", "enabled" to "false")
         assertEquals(listOf("2", "3", "4", "5", "6"), upNext().map { it.second })
         assertEquals(setOf("1", "2"), heardIn(LENGTH_MS + 1_000))
@@ -282,7 +284,7 @@ class RemoteQueueTest {
     }
 
     @Test fun `whatever a phone does, a song it removed stays away`() {
-        // Without the rules above, 26 of 300 such sessions had one come back.
+        // Random, but the same every time.
         for (seed in listOf(105, 118, 135, 142, 240, 250, 290, 305, 335, 360, 365, 370, 380, 385, 390)) {
             wire(crossfadeSeconds = listOf(0, 3, 8)[seed % 3], autoplay = seed % 2 == 0)
             val found = session(Random(seed), withSource = seed % 5 == 0)
@@ -297,6 +299,7 @@ class RemoteQueueTest {
         val found = mutableListOf<String>()
         var fresh = 100
         radio = (900..905).map(Int::toString)
+        drawnAtRandom = ((3..5) + (500..510)).map(Int::toString)
         var was: String? = null
         val look = {
             val on = current()
@@ -311,7 +314,7 @@ class RemoteQueueTest {
             pass(dice.nextLong(0, 4_000), look)
             listen()
             when (dice.nextInt(23)) {
-                in 0..4 -> { val x = "${++fresh}"; added += x; ask(if (dice.nextBoolean()) "queue_next" else "add_to_queue", "tracks" to songs(listOf(x))) }
+                in 0..4 -> { val x = "${++fresh}"; added += x; drawnAtRandom = drawnAtRandom + x; ask(if (dice.nextBoolean()) "queue_next" else "add_to_queue", "tracks" to songs(listOf(x))) }
                 in 5..10 -> upNext().filter { it.second in added || dice.nextInt(4) == 0 }.randomOrNull(dice)?.let { (entry, song) ->
                     val with = if (dice.nextBoolean()) arrayOf("entryId" to "\"$entry\"") else arrayOf("entryId" to "\"$entry\"", "revision" to "$revision")
                     val at = "%.2f s, %.2f s before the end".format(now / 1000.0, (player.duration - player.currentPosition) / 1000.0)

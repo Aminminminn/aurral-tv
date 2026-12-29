@@ -62,6 +62,16 @@ class QueueOrderTest {
         assertEquals(listOf(1, 2, 4, 6, 7, 8, 9, 10), queue())
     }
 
+    @Test fun `a song the listener queued isn't drawn a second time`() {
+        order.play(player, songs(1..5), null, 0, paused = true, source = LibrarySource())
+        player.addMediaItem(1, songs(102..102).single())
+        order.setShuffled(player, true)
+        order.drawFrom(player, songs(101..104))
+        assertEquals(listOf(1, 102, 101, 103, 104), queue())
+        order.remove(player, 1)
+        assertEquals(listOf(1, 101, 103, 104), queue())
+    }
+
     @Test fun `another queue may have the song again`() {
         val taken = MediaItems.track(songs(2..2).single())!!
         order.play(player, songs(1..3), null, 0, paused = true)

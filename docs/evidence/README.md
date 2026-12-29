@@ -215,14 +215,18 @@ A review of all of it then found 13 faults, which were corrected before the rele
 
 "Did you mean" compares with what the server finds for parts of a name, so it can't offer everything. It works best for artists.
 
-## Removed songs that came back (after 1.2.0)
+## Removed songs that came back (1.2.1)
 
-A listener queued a song from a phone, removed it, and it still played next. 29 December 2026, on the PC only: the app's own queue code with real players, and a pretend phone working them as Aurral Pocket does.
+A listener queued a song from a phone, removed it, and it still played next. 29 December 2026. On the PC: the app's own queue code with real players, and a pretend phone working them as Aurral Pocket does. On the Fire Stick: a test copy of the app, worked by a pretend phone over the network.
 
-| Check | Result |
-| --- | --- |
-| 672 removals of a queued song, from 13 s to 0.05 s before the playing one ends, with 0, 3, 5 and 12 s of crossfade | It never played |
-| 300 sessions of 60 random requests from a phone, before the fix | A removed or cleared song came back in 26 |
-| The same 300 sessions with the fix | In none |
+| Check | Before the fix | With the fix |
+| --- | --- | --- |
+| PC: 672 removals of a queued song, from 13 s to 0.05 s before the playing one ends, with 0, 3, 5 and 12 s of crossfade | It never played | |
+| PC: 300 sessions of 60 random requests from a phone | A removed or cleared song came back in 26 | In none |
+| Stick: queue a song, shuffle on, remove it, shuffle off | It played next | It stayed away |
+| Stick: remove 19 songs Autoplay had picked, and let it pick again | It picked 2 of them again | None |
+| Stick: queue a song, then shuffle, five times | It was in the queue twice in 3 | In none |
+| Stick: remove a song about 8, 3, 1 and 0.4 s before the end of the playing one | It never played | It never played |
+| Stick: remove a song, and clear the queue, on the TV's own queue screen while shuffled, then shuffle off | Not tried | They stayed away |
 
-Two causes. Shuffling a list from the Library puts its songs aside, and turning shuffle off brought them all back, removed ones too. And Autoplay could pick a removed song again. A song now stays out of the queue it was removed from, until the listener adds it again.
+Three causes. Shuffling a list from the Library puts its songs aside, and turning shuffle off brought them all back, removed ones too. Shuffle also draws from the whole Library, and could draw a song the listener had queued a second time, so that one still played after the other was removed. And Autoplay could pick a removed song again.
