@@ -247,12 +247,12 @@ fun Shelf(title: String, modifier: Modifier = Modifier, content: LazyListScope.(
 }
 
 /**
- * Keeps a row that is at its start there when something arrives in front, such
+ * Keeps a list that is at its start there when something arrives in front, such
  * as an album just played. A list holds on to the item it showed first, which
- * would leave the new one out of sight to the left.
+ * would leave the new one out of sight.
  */
 @Composable
-private fun StayAtStart(state: LazyListState) {
+internal fun StayAtStart(state: LazyListState) {
     LaunchedEffect(state) {
         var start: Any? = null
         snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { shown ->

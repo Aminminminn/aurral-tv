@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,10 +83,23 @@ private data class Results(
     /** What may have been meant, for something that looks like a slip. */
     val close: List<String> = emptyList(),
 ) {
+    /** Whether [name] is what was typed, to the letter. */
+    fun isIt(name: String) = Spelling.same(query, name)
+
+    /** Which kind of thing outside the Library has exactly this name. It may still be a slip: there is an artist called Metalica. */
+    val exact: Kind? = when {
+        newArtists.any { isIt(it.name) } -> Kind.Artist
+        newAlbums.any { isIt(it.title) } -> Kind.Album
+        newTracks.any { isIt(it.title) } -> Kind.Song
+        else -> null
+    }
+
     val isEmpty: Boolean
         get() = libraryTracks.isEmpty() && ownedArtists.isEmpty() && ownedAlbums.isEmpty() && playlists.isEmpty() &&
             newArtists.isEmpty() && newAlbums.isEmpty() && newTracks.isEmpty()
 }
+
+private enum class Kind { Artist, Album, Song }
 
 /** What in the Library is most like what was typed. */
 private sealed interface Best {
@@ -157,6 +172,8 @@ private suspend fun resultsOf(query: String, library: LibrarySearch?, catalog: C
         val ownedArtists = library?.artists.orEmpty()
         val ownedNames = ownedArtists.mapTo(HashSet()) { it.name.lowercase() }
         val songs = library?.tracks.orEmpty().map { it.toTrack() }
+        // The catalog's own order, but for what is called exactly that.
+        fun <T> List<T>.exactFirst(name: (T) -> String) = sortedByDescending { Spelling.same(query, name(it)) }
         Results(
             query = query,
             best = bestMatch(query, ownedArtists, library?.albums.orEmpty(), songs, library?.playlists.orEmpty()),
@@ -164,9 +181,9 @@ private suspend fun resultsOf(query: String, library: LibrarySearch?, catalog: C
             ownedArtists = ownedArtists,
             ownedAlbums = library?.albums.orEmpty(),
             playlists = library?.playlists.orEmpty(),
-            newArtists = found?.artists.orEmpty().filter { !it.inLibrary && it.name.lowercase() !in ownedNames },
-            newAlbums = found?.albums.orEmpty().filter { !it.inLibrary && it.id != null },
-            newTracks = found?.tracks.orEmpty().filter { !it.inLibrary }.map { it.toTrack() },
+            newArtists = found?.artists.orEmpty().filter { !it.inLibrary && it.name.lowercase() !in ownedNames }.exactFirst { it.name },
+            newAlbums = found?.albums.orEmpty().filter { !it.inLibrary && it.id != null }.exactFirst { it.title },
+            newTracks = found?.tracks.orEmpty().filter { !it.inLibrary }.map { it.toTrack() }.exactFirst { it.title },
             complete = complete,
             catalogFailed = catalog == null,
             catalogUnavailable = catalog?.status == "unavailable",
@@ -217,7 +234,8 @@ fun SearchScreen() {
             scope.launch {
                 val lib = library.await().getOrNull() ?: return@launch
                 // The last catalog results stay until the new ones come, so the page doesn't jump at each character.
-                val partial = resultsOf(q, lib, lastCatalog.takeIf { q.length > 1 }, complete = false)
+                // One letter is only looked for in the Library, so this is all there is.
+                val partial = resultsOf(q, lib, lastCatalog.takeIf { q.length > 1 }, complete = q.length == 1)
                 if (turn > shown) {
                     shown = turn
                     results = partial
@@ -249,7 +267,10 @@ fun SearchScreen() {
                     }
                 }
             } else {
-                library.await()
+                library.await().exceptionOrNull()?.let {
+                    shown = turn
+                    results = resultsOf(q, null, null, complete = true, error = it.friendly())
+                }
             }
             searching = false
         }
@@ -258,6 +279,10 @@ fun SearchScreen() {
     val speak = rememberVoiceInput { said ->
         val request = VoiceRequest.parse(said)
         if (request != null) app.voiceRequest.value = request else text.value = said
+    }
+    // Searched for as it is heard.
+    LaunchedEffect(speak) {
+        snapshotFlow { speak?.takeIf { it.listening }?.heard.orEmpty() }.collect { if (it.isNotEmpty()) text.value = it }
     }
     // A spoken request that matched nothing is searched for instead.
     LaunchedEffect(Unit) {
@@ -272,8 +297,13 @@ fun SearchScreen() {
 
     val r = results
     val state = rememberLazyListState()
-    // Another search starts at the top of its results.
-    LaunchedEffect(r?.query) { state.scrollToItem(0) }
+    // Another search starts at the top of its results; coming back to the same one doesn't.
+    var showing by rememberSaveable { mutableStateOf(r?.query) }
+    LaunchedEffect(r?.query) {
+        if (r?.query == showing) return@LaunchedEffect
+        showing = r?.query
+        state.scrollToItem(0)
+    }
     // Whether the keys are out, with what is found beside them.
     var typing by rememberSaveable { mutableStateOf(false) }
     val keys = remember { FocusRequester() }
@@ -294,6 +324,11 @@ fun SearchScreen() {
     fun searchFor(name: String) {
         text.value = name
         showAll()
+    }
+    /** Typed on the page's own keys, which keep focus whatever is found. */
+    fun type(typed: String) {
+        submitted = false
+        text.value = typed
     }
     val focusManager = LocalFocusManager.current
     val recent by app.store.recentSearches.collectAsState()
@@ -320,7 +355,7 @@ fun SearchScreen() {
                         value = if (speak?.listening == true) speak.heard else text.value,
                         onValueChange = { if (it != text.value) { text.value = it; submitted = false } },
                         onSubmit = ::showAll,
-                        onPress = { typing = true; keysWanted += 1 },
+                        onPress = { submitted = false; typing = true; keysWanted += 1 },
                         tvKeyboard = tvKeyboard,
                         placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "What do you want to listen to?",
                         imeAction = ImeAction.Search,
@@ -339,9 +374,9 @@ fun SearchScreen() {
                     }
                     Typing(
                         TypingHeight, keys,
-                        onType = { text.value += it },
-                        onDelete = { text.value = text.value.dropLast(1) },
-                        onClear = { text.value = "" },
+                        onType = { type(text.value + it) },
+                        onDelete = { type(text.value.dropLast(1)) },
+                        onClear = { type("") },
                         onTvKeyboard = tvKeyboard::open,
                         about = r?.query.orEmpty(),
                         hits = hits,
@@ -349,6 +384,7 @@ fun SearchScreen() {
                             r == null -> if (searching) "Searching…" else "What you're looking for shows here as you type."
                             !r.complete -> "Searching…"
                             r.error != null && r.catalogFailed -> "Search didn't work. ${r.error}"
+                            r.query.length == 1 -> "Nothing in your Library matches “${r.query}”. Type more to search further."
                             else -> "Nothing found for “${r.query}”."
                         },
                     )
@@ -358,19 +394,23 @@ fun SearchScreen() {
             if (r == null && !searching && recent.isNotEmpty()) {
                 item("recent", "words") {
                     Words("Recent searches", recent, "recent", ::searchFor) {
-                        ActionButton("Clear", Icons.Close, { toField(); app.store.clearRecentSearches() }, focusKey = "recent:clear")
+                        ActionButton("Clear", Icons.Close, { toField(); app.store.clearRecentSearches() }, focusKey = CLEAR_RECENT)
                     }
                 }
             }
-            if (r != null && r.close.isNotEmpty()) {
+            fun LazyListScope.meant(r: Results) {
+                if (r.close.isEmpty()) return
                 item("close", "words") { Words(if (r.isEmpty) "Nothing found for “${r.query}”. Did you mean" else "Did you mean", r.close, "close", ::searchFor) }
             }
+            if (r != null && r.exact == null) meant(r)
             when {
                 r == null && !searching -> browseAll(genres.data.orEmpty(), shelf.data?.categories.orEmpty())
                 r == null || (!r.complete && r.isEmpty) -> item("loading") { Loading(Modifier.height(200.dp), "Searching…", holdFocus = false) }
                 r.error != null && r.catalogFailed -> item("error") { EmptyView("Search didn't work", r.error) }
-                r.isEmpty -> if (r.close.isEmpty()) item("none") { EmptyView("Nothing found for “${r.query}”", "Check the spelling, or try fewer words.") }
-                else -> found(r, actions, nav, app.store::addRecentSearch)
+                r.isEmpty -> if (r.close.isEmpty()) item("none") {
+                    EmptyView("Nothing found for “${r.query}”", if (r.query.length == 1) "Type more to search beyond your Library." else "Check the spelling, or try fewer words.")
+                }
+                else -> found(r, actions, nav, app.store::addRecentSearch) { meant(r) }
             }
             if (r?.catalogUnavailable == true) {
                 item("offline") {
@@ -389,21 +429,36 @@ fun SearchScreen() {
 /** A row of words to press and search for. */
 @Composable
 private fun Words(title: String, words: List<String>, key: String, onPick: (String) -> Unit, end: @Composable () -> Unit = {}) {
+    // The first is the likeliest, and not the nearest to the middle of the field above.
+    val first = remember { FocusRequester() }
     Column(Modifier.wholeSection().staysInRow().padding(bottom = 24.dp)) {
         SectionHeading(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(words, key = { it }) { word -> ActionButton(word, null, { onPick(word) }, Modifier.widthIn(max = 320.dp), focusKey = "$key:$word") }
+        LazyRow(
+            Modifier.focusRestorer(first),
+            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            itemsIndexed(words, key = { _, word -> "word:$word" }) { index, word ->
+                ActionButton(word, null, { onPick(word) }, Modifier.widthIn(max = 320.dp).then(if (index == 0) Modifier.focusRequester(first) else Modifier), focusKey = "$key:$word")
+            }
             item("end") { end() }
         }
     }
 }
 
+/** The key of what empties the recent searches. Theirs are made of names, and any word can be one. */
+private const val CLEAR_RECENT = "clear:recent"
+
 /** The lines beside the keys before anything is typed. */
 private fun recentHits(recent: List<String>, onPick: (String) -> Unit, onClear: () -> Unit): List<Hit> =
     if (recent.isEmpty()) emptyList()
-    else recent.map { Hit("recent:$it", it, icon = Icons.History) { onPick(it) } } + Hit("recent:clear", "Clear recent searches", icon = Icons.Close, open = onClear)
+    else recent.map { Hit("recent:$it", it, icon = Icons.History) { onPick(it) } } + Hit(CLEAR_RECENT, "Clear recent searches", icon = Icons.Close, open = onClear)
 
-/** What was found as lines beside the keys: the best match, the Library's, then what isn't in it, and the way to all of it. */
+/**
+ * What was found as lines beside the keys: the best match, the Library's, then
+ * what isn't in it, and the way to all of it. What may have been meant comes
+ * first, after only what has exactly the name typed.
+ */
 private fun hitsOf(r: Results, actions: Actions, nav: Navigator, seen: (String) -> Unit, onPick: (String) -> Unit, onAll: () -> Unit): List<Hit> {
     fun ofArtist(artist: LibrarySearchArtist) = Hit("hit:artist:${artist.libraryId}:${artist.id}", artist.name, "Artist", artist.image, placeholder = Icons.Person, round = true) {
         seen(artist.name)
@@ -424,8 +479,8 @@ private fun hitsOf(r: Results, actions: Actions, nav: Navigator, seen: (String) 
         seen(playlist.name)
         nav.push(playlist.route())
     }
-    return buildList {
-        r.close.take(3).forEach { add(Hit("close:$it", it, "Did you mean this?", icon = Icons.Search) { onPick(it) }) }
+    val meant = r.close.take(3).map { Hit("close:$it", it, "Did you mean this?", icon = Icons.Search) { onPick(it) } }
+    val found = buildList {
         when (val best = r.best) {
             is Best.OfArtist -> add(ofArtist(best.artist))
             is Best.OfAlbum -> add(ofAlbum(best.album))
@@ -453,7 +508,9 @@ private fun hitsOf(r: Results, actions: Actions, nav: Navigator, seen: (String) 
             Hit("hit:catsong:${track.key}", track.title, facts("Song", track.artist, NOT_IN_LIBRARY), track.artworkUrl, onMore = { actions.trackMenu(track) }) { actions.trackMenu(track) }
         }
         if (!r.isEmpty) add(Hit("hit:all", "Show all results", icon = Icons.More, open = onAll))
-    }.distinctBy { it.key }
+    }
+    val exact = if (meant.isEmpty() || r.exact == null) null else found.find { r.isIt(it.title) }
+    return (listOfNotNull(exact) + meant + found).distinctBy { it.key }
 }
 
 private const val NOT_IN_LIBRARY = "Not in Library"
@@ -516,7 +573,8 @@ private fun Tile(tile: BrowseTile) {
     }
 }
 
-private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, seen: (String) -> Unit) {
+/** Everything found. [meant] follows the section with exactly the name typed, if one has it. */
+private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, seen: (String) -> Unit, meant: LazyListScope.() -> Unit) {
     if (r.best != null) item("best", "best") { BestMatch(r.best, r.libraryTracks, seen) }
     songs("Songs", "search:song", r.libraryTracks.take(5), onPlay = { seen(r.libraryTracks[it].title); actions.play(r.libraryTracks, it) }, onMore = { actions.trackMenu(r.libraryTracks[it], r.libraryTracks, it) }, actions)
     if (r.ownedArtists.isNotEmpty() || r.newArtists.isNotEmpty()) {
@@ -531,6 +589,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, se
             }
         }
     }
+    if (r.exact == Kind.Artist) meant()
     if (r.ownedAlbums.isNotEmpty() || r.newAlbums.isNotEmpty()) {
         item("albums", "shelf") {
             Shelf("Albums") {
@@ -555,6 +614,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, se
             }
         }
     }
+    if (r.exact == Kind.Album) meant()
     if (r.playlists.isNotEmpty()) {
         item("playlists", "shelf") {
             Shelf("Playlists") {
@@ -569,6 +629,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, se
     }
     val more = r.newTracks.take(5)
     songs("More songs", "search:catsong", more, onPlay = { actions.trackMenu(more[it]) }, onMore = { actions.trackMenu(more[it]) }, actions, NOT_IN_LIBRARY)
+    if (r.exact == Kind.Song) meant()
 }
 
 private fun LibrarySearchArtist.route() = Route.Artist(libraryId = libraryId.ifBlank { null }, mbid = id.takeIf { hasMbid }, name = name)

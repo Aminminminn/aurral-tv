@@ -1,6 +1,7 @@
 package com.aurral.tv.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +39,13 @@ class SpellingTest {
     @Test fun `artists come before songs named after a slip`() {
         assertEquals(listOf("Lana Del Rey"), Spelling.closest("lana del ray", listOf("Lana Del Rey"), listOf("Lana Del Ray")))
         assertEquals(listOf("Garden Signal"), Spelling.closest("gardn signal", listOf("Signal"), listOf("Garden Signal")))
+    }
+
+    @Test fun `the name of an artist brings up no songs like it`() {
+        assertEquals(emptyList<String>(), Spelling.closest("queen", listOf("Queen"), listOf("Queen II")))
+        assertEquals(emptyList<String>(), Spelling.closest("beyonce", listOf("Beyoncé", "Beyonde"), listOf("Beyoncé Live")))
+        assertTrue(Spelling.same("the pillows", "Pillows"))
+        assertFalse(Spelling.same("", "???"))
     }
 
     @Test fun `the search is tried again with parts that may be right`() {

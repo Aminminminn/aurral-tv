@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -56,7 +59,9 @@ import com.aurral.tv.ui.components.Artwork
 import com.aurral.tv.ui.components.CentredScrolling
 import com.aurral.tv.ui.components.Pressable
 import com.aurral.tv.ui.components.ScreenPadding
+import com.aurral.tv.ui.components.StayAtStart
 import com.aurral.tv.ui.components.Text
+import com.aurral.tv.ui.components.askUntilTaken
 import com.aurral.tv.ui.components.focusRing
 import com.aurral.tv.ui.components.wholeSection
 
@@ -107,6 +112,16 @@ internal fun Typing(
         horizontalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         val first = remember { FocusRequester() }
+        val start = remember { FocusRequester() }
+        val list = rememberLazyListState()
+        // The line in focus, null while focus is elsewhere. It can go as more answers come, which would leave the remote with nothing.
+        val on = remember { arrayOfNulls<String>(1) }
+        val gone = remember(hits) { on[0] != null && hits.none { it.key == on[0] } }
+        LaunchedEffect(hits) {
+            if (!gone) return@LaunchedEffect
+            if (hits.isNotEmpty()) list.scrollToItem(0)
+            (if (hits.isEmpty()) keys else start).askUntilTaken()
+        }
         Column(
             Modifier
                 .padding(start = ScreenPadding)
@@ -136,7 +151,7 @@ internal fun Typing(
         if (hits.isEmpty()) {
             Text(note, style = MaterialTheme.typography.bodyLarge, color = AurralColors.Subtle, modifier = Modifier.padding(top = 10.dp, end = ScreenPadding))
         } else {
-            Hits(about, hits, keys)
+            Hits(about, hits, keys, list, start) { on[0] = it }
         }
     }
 }
@@ -146,18 +161,34 @@ private fun Modifier.leaving(onExit: FocusEnterExitScope.(way: FocusDirection) -
     focusProperties { this.onExit = { onExit(requestedFocusDirection) } }.focusGroup()
 
 @Composable
-private fun Hits(about: String, hits: List<Hit>, keys: FocusRequester) {
-    val state = rememberLazyListState()
+private fun Hits(
+    about: String,
+    hits: List<Hit>,
+    keys: FocusRequester,
+    state: LazyListState,
+    /** Leads to the line to go to from the keys. */
+    start: FocusRequester,
+    /** Told the line in focus, and null as focus leaves them. */
+    onLine: (String?) -> Unit,
+) {
     // From any key, the first line; coming back while they are for the same letters, the one left.
-    var left by remember(about) { mutableStateOf<String?>(null) }
-    val start = remember { FocusRequester() }
+    var left by rememberSaveable(about) { mutableStateOf<String?>(null) }
     val startKey = hits.find { it.key == left }?.key ?: hits.first().key
-    LaunchedEffect(about) { state.scrollToItem(0) }
+    // Other letters start at the top; coming back from a page to the same ones doesn't.
+    var showing by rememberSaveable { mutableStateOf(about) }
+    LaunchedEffect(about) {
+        if (about == showing) return@LaunchedEffect
+        showing = about
+        state.scrollToItem(0)
+    }
+    // What may have been meant arrives in front, a while after the rest.
+    StayAtStart(state)
     CentredScrolling {
         LazyColumn(
             Modifier
                 .fillMaxHeight()
                 .fillMaxWidth()
+                .onFocusChanged { if (!it.hasFocus) onLine(null) }
                 .leaving { way ->
                     if (way == FocusDirection.Left) keys.requestFocus()
                     else if (way == FocusDirection.Right) cancelFocusChange()
@@ -170,7 +201,7 @@ private fun Hits(about: String, hits: List<Hit>, keys: FocusRequester) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(hits, key = { it.key }, contentType = { if (it.icon == null) "found" else "word" }) { hit ->
-                HitRow(hit, if (hit.key == startKey) Modifier.focusRequester(start) else Modifier) { left = hit.key }
+                HitRow(hit, if (hit.key == startKey) Modifier.focusRequester(start) else Modifier) { left = hit.key; onLine(hit.key) }
             }
         }
     }

@@ -200,6 +200,17 @@ Some pictures stay blurry: Drake's photo is blurry itself, and the catalogue has
 | Late frames along 20 pictures on Home | 30 of 913; 42 for 1.1.1 |
 | Memory over 52 more pictures | Levels off: 69 MB for the pictures, 129 to 154 MB in all. More than 1.1.1, as pictures are larger |
 | 450 random keys, and 60 among the keys to type with | No crash, and focus was never lost |
-| Tests | 209, and lint |
+
+A review of all of it then found 13 faults, which were corrected before the release. Each has a test: those for eleven of them were also run on the code from before, and failed there. On the Fire Stick afterwards, the same way:
+
+| Check | Result |
+| --- | --- |
+| Turning the sleep timer off from its own button | The button goes, and focus is on More beside it |
+| `metalica`, which is also the name of a little-known artist | That artist first, then "Metallica – Did you mean this?", in sight |
+| Opening the ninth result beside the keys, and Back | On the same line, in the same place |
+| Words sent off from the TV keyboard, then corrected on the keys | Focus stays on the keys as results come |
+| One letter | What the Library has with it |
+| 300 random keys, and 60 among the keys to type with | No crash, and focus was never lost |
+| Tests | 223, and lint |
 
 "Did you mean" compares with what the server finds for parts of a name, so it can't offer everything. It works best for artists.

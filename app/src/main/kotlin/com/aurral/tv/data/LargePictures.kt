@@ -3,7 +3,9 @@ package com.aurral.tv.data
 import android.content.Context
 import android.graphics.BitmapFactory
 import coil3.ImageLoader
+import coil3.network.HttpException
 import coil3.request.CachePolicy
+import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -14,6 +16,7 @@ import com.aurral.tv.core.samePicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /** How much of the width it is shown at a picture must have. One a little small doesn't show from the sofa. */
@@ -39,15 +42,20 @@ class LargePictures(private val context: Context, private val api: () -> AurralA
     suspend fun find(url: String, width: Int): String? {
         val key = "$width $url"
         known[key]?.let { return it.ifEmpty { null } }
-        val small = look(url) ?: return null
-        val larger = if (small.width >= width * ENOUGH) null else {
-            // Not known for good when the server can't be reached just now.
-            val from = try { source(url) } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-            from?.let { largerPicture(it, width) }?.takeIf { it != url }
-                ?.takeIf { address -> look(address)?.let { it.width > small.width && samePicture(small.pixels, it.pixels, LOOK_PX) } == true }
+        // Nothing is known for good when the server, or the place a picture is from, can't be reached just now.
+        return try {
+            val small = look(url) ?: return null
+            val larger = if (small.width >= width * ENOUGH) null else {
+                source(url)?.let { largerPicture(it, width) }?.takeIf { it != url }
+                    ?.takeIf { address -> look(address)?.let { it.width > small.width && samePicture(small.pixels, it.pixels, LOOK_PX) } == true }
+            }
+            known[key] = larger.orEmpty()
+            larger
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
-        known[key] = larger.orEmpty()
-        return larger
     }
 
     /** Where the picture at [url] is from, for one on the Aurral server; [url] itself for any other. */
@@ -64,12 +72,15 @@ class LargePictures(private val context: Context, private val api: () -> AurralA
 
     private class Look(val width: Int, val pixels: IntArray)
 
-    /** The picture at [url] in few pixels, with the width it really has. */
+    /** The picture at [url] in few pixels, with the width it really has. Null when there is none there; fails when that can't be told. */
     private suspend fun look(url: String): Look? {
         val request = ImageRequest.Builder(context).data(url).size(LOOK_PX, LOOK_PX)
             // Its pixels are read, which one in the graphics card's memory doesn't allow.
             .allowHardware(false).memoryCachePolicy(CachePolicy.DISABLED).build()
-        val result = loader().execute(request) as? SuccessResult ?: return null
+        val result = when (val answer = loader().execute(request)) {
+            is SuccessResult -> answer
+            is ErrorResult -> if (answer.throwable.isForNow()) throw answer.throwable else return null
+        }
         return withContext(Dispatchers.IO) {
             // As it was loaded it is on the TV now, whole.
             val whole = loader().diskCache?.openSnapshot(result.diskCacheKey ?: url)?.use { saved ->
@@ -81,7 +92,12 @@ class LargePictures(private val context: Context, private val api: () -> AurralA
         }
     }
 
+    /** Whether trying again later may go better: nothing was reached, or it was too busy to answer. */
+    private fun Throwable.isForNow(): Boolean = this is IOException || this is HttpException && (response.code >= 500 || response.code in PASSING)
+
     private companion object {
+        /** Request Timeout and Too Many Requests. */
+        val PASSING = setOf(408, 429)
         val ARTIST = Regex("^/api/artists/([^/]+)/image$")
         val LIBRARY_ARTIST = Regex("^/api/library/artists/([^/]+)/cover$")
         val LIBRARY_ALBUM = Regex("^/api/library/albums/([^/]+)/cover$")

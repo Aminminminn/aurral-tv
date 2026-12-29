@@ -43,9 +43,15 @@ object Spelling {
         return parts.filter { it != whole }.distinct()
     }
 
-    /** [closest] among what a search found: artists before titles, as people have named songs after misspelt artists. */
+    /** Whether [typed] is [name] to the letter, but for case, accents, punctuation and a "the". */
+    fun same(typed: String, name: String): Boolean = plain(typed).let { it.isNotEmpty() && withoutThe(it) == withoutThe(plain(name)) }
+
+    /**
+     * [closest] among what a search found: artists before titles, as people have
+     * named songs after misspelt artists. None at all for the name of an artist.
+     */
     fun closest(typed: String, artists: Collection<String>, titles: Collection<String>): List<String> =
-        closest(typed, artists).ifEmpty { closest(typed, titles) }
+        if (artists.any { same(typed, it) }) emptyList() else closest(typed, artists).ifEmpty { closest(typed, titles) }
 
     /** The [names] that [typed] is a slip away from, closest first, at most [limit]. None if it is one of them. */
     fun closest(typed: String, names: Collection<String>, limit: Int = 4): List<String> {

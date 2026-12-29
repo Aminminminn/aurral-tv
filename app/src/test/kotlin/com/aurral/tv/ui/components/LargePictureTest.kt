@@ -25,6 +25,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +52,9 @@ class LargePictureTest {
     private val asked = CopyOnWriteArrayList<String>()
     @Volatile private var broken = false
 
+    /** What the place the larger pictures are from answers instead, or 0 for hanging up. */
+    @Volatile private var catalogue: Int? = null
+
     /** Covers are 1,000 wide, of stripes seven pixels wide, and shrink to the width asked for. One playlist has a single song and no artwork. */
     @Before fun start() {
         server.dispatcher = object : Dispatcher() {
@@ -58,6 +62,8 @@ class LargePictureTest {
                 val path = request.url.encodedPath
                 asked += path + request.url.encodedQuery?.let { "?$it" }.orEmpty()
                 return when {
+                    path.startsWith("/catalogue/") && catalogue == 0 -> MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
+                    path.startsWith("/catalogue/") && catalogue != null -> MockResponse(code = catalogue!!)
                     broken && path.startsWith("/api/artists/") -> MockResponse(code = 502)
                     path.endsWith("/cover") && path !in OTHERS -> MockResponse.Builder().addHeader("Content-Type", "image/png")
                         .body(Buffer().write(stripes(request.url.queryParameter("w")?.toInt() ?: 1000))).build()
@@ -120,6 +126,23 @@ class LargePictureTest {
         assertEquals(null, find("/api/library/albums/7/cover?v=1"))
         broken = false
         assertEquals(server.url("/catalogue/7.png").toString(), find("/api/library/albums/7/cover?v=1"))
+    }
+
+    @Test fun `a larger picture that didn't load is tried again later, and one that isn't there is not`() {
+        for (failure in listOf(0, 503, 429)) {
+            catalogue = failure
+            assertEquals("$failure", null, find("/api/library/albums/7/cover?v=1"))
+        }
+        catalogue = null
+        assertEquals(server.url("/catalogue/7.png").toString(), find("/api/library/albums/7/cover?v=1"))
+
+        catalogue = 404
+        assertEquals(null, find("/api/library/albums/8/cover?v=1"))
+        assertTrue("/catalogue/8.png" in asked)
+        val before = asked.size
+        catalogue = null
+        assertEquals(null, find("/api/library/albums/8/cover?v=1"))
+        assertEquals(before, asked.size)
     }
 
     private fun stripes(side: Int): ByteArray {

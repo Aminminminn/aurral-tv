@@ -192,20 +192,23 @@ fun TextInput(
     // undo keys typed since; any other value was changed outside the field
     // (cleared, upper-cased) and is copied in.
     val pending = remember { ArrayDeque<String>() }
+    // What the caller knows of. It is told only of what is typed here: handed back a text it gave a
+    // moment ago, it would take that for typing, and undo a letter it has added since.
+    val known = remember { arrayOf(state.text.toString()) }
     LaunchedEffect(value) {
         val echo = pending.indexOf(value)
         if (echo >= 0) {
             repeat(echo + 1) { pending.removeFirst() }
         } else {
             pending.clear()
+            known[0] = value
             if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
         }
     }
     LaunchedEffect(state) {
-        var last = state.text.toString()
         snapshotFlow { state.text.toString() }.collect {
-            if (it != last) {
-                last = it
+            if (it != known[0]) {
+                known[0] = it
                 pending.addLast(it)
                 latestOnChange(it)
             }
@@ -219,8 +222,9 @@ fun TextInput(
         .onFocusChanged { focused = it.isFocused; pressed = false; if (!it.isFocused) tvKeyboard.asked = false }
         .onPreviewKeyEvent { event ->
             // A field typed in from elsewhere has no use for its cursor, which would take these keys first.
+            // The TV's keyboard does: some have keys of their own to move it.
             val way = directions[event.key]
-            if (press != null && way != null) {
+            if (press != null && way != null && !tvKeyboard.asked) {
                 if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(way)
                 return@onPreviewKeyEvent true
             }

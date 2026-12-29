@@ -436,6 +436,138 @@ class ScreensTest {
         assertTrue("${server.catalogSearches}", server.catalogSearches.size - before <= 6)
     }
 
+    @Test fun `correcting on the keys what the TV's keyboard sent off leaves focus on the keys`() {
+        openSearch()
+        compose.onNode(hasSetTextAction()).performTextReplacement("qqq")
+        waitForText("Nothing found for")
+        compose.onNode(hasSetTextAction()).performImeAction()
+        waitForFocus("search:field")
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        repeat(3) { compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.Backspace) } }
+        // One letter: the next would be looked for from wherever focus had gone.
+        type("p")
+        waitForText("The Paper Lanterns")
+        waitForText("Show all results")
+        repeat(10) { compose.mainClock.advanceTimeByFrame() }
+        compose.waitForIdle()
+        assertEquals("key:p", FocusLog.now)
+    }
+
+    @Test fun `Back from a result far down returns to it, beside the keys and on the page`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("many")
+        waitForText("Many Albums 1")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:")
+        val top = FocusLog.now
+        goDownTo("hit:catartist:mbid-Many Others")
+        assertEquals("the first line has gone off the top", emptyList<Any>(), compose.onAllNodes(hasText("Best match")).fetchSemanticsNodes())
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { FocusLog.now?.startsWith("artist:") == true }
+        back()
+        waitForFocus("hit:catartist:mbid-Many Others")
+        press(Key.DirectionLeft)
+        waitForFocus("key:")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:catartist:mbid-Many Others")
+        assertFalse(top == FocusLog.now)
+
+        back()
+        waitForFocus("search:field")
+        goDownTo("search:album:")
+        press(Key.DirectionRight)
+        val card = FocusLog.now!!
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { FocusLog.now?.startsWith("search:") == false }
+        back()
+        waitForFocus(card)
+    }
+
+    private fun goDownTo(key: String) {
+        repeat(20) { if (FocusLog.now?.startsWith(key) != true) press(Key.DirectionDown) }
+        waitForFocus(key)
+    }
+
+    @Test fun `any name can be a recent search`() {
+        openSearch()
+        scenario!!.onActivity { for (name in listOf("clear", "end", "field")) app.store.addRecentSearch(name) }
+        waitForText("Recent searches")
+        press(Key.DirectionDown)
+        waitForFocus("recent:field")
+        press(Key.DirectionUp)
+        waitForFocus("search:field")
+        press(Key.DirectionCenter)
+        waitForText("Clear recent searches")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("recent:field")
+        press(Key.DirectionDown, times = 3)
+        waitForFocus("clear:recent")
+        press(Key.DirectionCenter)
+        waitForFocus("key:")
+        assertEquals(emptyList<String>(), app.store.recentSearches.value)
+    }
+
+    @Test fun `what may have been meant shows above results found already`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("metalica")
+        waitForText("Metalica Is Dead")
+        // In sight, not above the top of the list.
+        compose.waitUntil("\"Did you mean this?\" in sight", 10_000) { compose.onAllNodes(hasText("Did you mean this?")).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("close:Metallica")
+    }
+
+    @Test fun `exactly the name typed comes before what else may have been meant`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("blur")
+        waitForText("Did you mean this?")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:catartist:mbid-Blur")
+        press(Key.DirectionDown)
+        waitForFocus("close:Blue")
+        back()
+        waitForFocus("search:field")
+        press(Key.DirectionDown)
+        waitForFocus("search:catartist:mbid-Blur")
+        press(Key.DirectionDown)
+        waitForFocus("close:Blue")
+    }
+
+    @Test fun `one letter that finds nothing says so`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("x")
+        waitForText("Nothing in your Library matches")
+        back()
+        waitForFocus("search:field")
+        waitForText("Type more to search beyond your Library")
+    }
+
+    @Test fun `a result that goes while it has focus hands it to the first`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("radio")
+        waitForText("Radio Dept.")
+        server.catalogGate = CountDownLatch(1)
+        type("h")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:catartist:mbid-Radiohead")
+        press(Key.DirectionDown)
+        waitForFocus("hit:catartist:mbid-Radio Dept.")
+        server.catalogGate.countDown()
+        compose.waitUntil(10_000) { !shows("Radio Dept.") }
+        waitForFocus("hit:catartist:mbid-Radiohead")
+    }
+
     @Test fun `new releases are on Home when there are any`() {
         server.releases = listOf("Abominable|2026-12-18", "Not Out Yet|2999-01-09")
         openHome()

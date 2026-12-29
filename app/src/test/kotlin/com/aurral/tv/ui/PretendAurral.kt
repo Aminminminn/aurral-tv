@@ -21,10 +21,13 @@ class PretendAurral : AutoCloseable {
     @Volatile var lastPlayed: Int? = null
 
     /** The artists a search of the Library finds, by the starts of their words as Aurral does. */
-    val searchable = listOf("Mariah Carey", "The Paper Lanterns", "Paper Moon", "Marble Fox")
+    val searchable = listOf("Mariah Carey", "The Paper Lanterns", "Paper Moon", "Marble Fox", "Blue Harbour", "Blue")
 
     /** Those only the wider catalog has. */
-    val catalog = listOf("Radiohead", "Radio Dept.")
+    val catalog = listOf("Radiohead", "Radio Dept.", "Metalica Is Dead", "Metallica", "Blur", "Many More", "Many Others")
+
+    /** Holds back the wider catalog's answers until this opens. */
+    @Volatile var catalogGate = CountDownLatch(0)
 
     /** Albums out lately, as `title|date`. */
     @Volatile var releases = emptyList<String>()
@@ -84,11 +87,20 @@ class PretendAurral : AutoCloseable {
         "/auth/logout" -> json("{}")
         "/search/library" -> {
             val found = searchable.matching(request).joinToString { """{"id":"$it","libraryId":"${searchable.indexOf(it) + 1}","name":"$it"}""" }
-            json("""{"query":"","artists":[$found],"albums":[],"tracks":[],"playlists":[]}""")
+            // One word finds more than fits beside the keys.
+            val many = if (request.url.queryParameter("q") == "many") 1..4 else IntRange.EMPTY
+            val albums = many.joinToString { """{"libraryId":"$it","title":"Many Albums $it","artistName":"Artist"}""" }
+            val tracks = many.joinToString { """{"id":"$it","libraryId":"$it","title":"Many Songs $it","artistName":"Artist"}""" }
+            json("""{"query":"","artists":[$found],"albums":[$albums],"tracks":[$tracks],"playlists":[]}""")
         }
         "/search/unified" -> {
             catalogSearches += request.url.queryParameter("q").orEmpty()
-            json("""{"status":"ok","artists":[${catalog.matching(request).joinToString { """{"id":"mbid-$it","name":"$it"}""" }}],"albums":[],"tracks":[]}""")
+            catalogGate.await(20, TimeUnit.SECONDS)
+            // For one slip, enough that is only a little like it to fill the screen.
+            val loose = if (request.url.queryParameter("q") == "metalica") 1..3 else IntRange.EMPTY
+            val albums = loose.joinToString { """{"id":"album-$it","title":"Metalica Live $it","artistName":"Artist"}""" }
+            val tracks = loose.joinToString { """{"id":"song-$it","title":"Metalica Forever $it","artistName":"Artist"}""" }
+            json("""{"status":"ok","artists":[${catalog.matching(request).joinToString { """{"id":"mbid-$it","name":"$it"}""" }}],"albums":[$albums],"tracks":[$tracks]}""")
         }
         "/library/recent-releases" -> json(releases.mapIndexed { at, release ->
             val (title, date) = release.split('|')
@@ -107,6 +119,7 @@ class PretendAurral : AutoCloseable {
 
     override fun close() {
         queueGate.countDown()
+        catalogGate.countDown()
         server.close()
     }
 }

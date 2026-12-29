@@ -364,6 +364,7 @@ private fun Controls(
     val path = rememberSoundPath()
     Box(Modifier.fillMaxWidth().height(ScreenHeight).graphicsLayer { alpha = barAlpha() }) {
         val saveFocus = remember { FocusRequester() }
+        val moreFocus = remember { FocusRequester() }
         val favoriteId = track.favoriteId
         if (favoriteId != null) {
             SaveButton(
@@ -405,10 +406,8 @@ private fun Controls(
                         }
                     },
                 ))
-            }, up, iconSize = 18.dp, focusKey = "np:more")
-            sleepLabel()?.let { left ->
-                ActionButton(left, Icons.Timer, { sleepMenu(menu, app) }, up, height = 40.dp, tint = AurralColors.Brand, focusKey = "np:sleep")
-            }
+            }, up.focusRequester(moreFocus), iconSize = 18.dp, focusKey = "np:more")
+            SleepButton(sleepLabel(), moreFocus, { sleepMenu(menu, app) }, up)
         }
         Row(Modifier.align(Alignment.TopEnd).padding(end = 51.dp, top = 420.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             ActionButton("Lyrics", Icons.Lyrics, { onPanel(Panel.Lyrics) }, Modifier.focusRequester(lyricsFocus), height = 40.dp, focusKey = "np:lyrics")
@@ -416,6 +415,23 @@ private fun Controls(
             ActionButton("Dark mode", Icons.Moon, { app.store.updateAppearance { it.copy(hidePhoto = !it.hidePhoto) } }, height = 40.dp, tint = if (look.hidePhoto) AurralColors.Brand else null, focusKey = "np:dark")
         }
     }
+}
+
+/**
+ * Says when the sleep timer stops the music, while it is on. It outlives the
+ * timer until focus is on to [next]: gone from under the listener, it would
+ * leave the remote with nothing.
+ */
+@Composable
+internal fun SleepButton(left: String?, next: FocusRequester, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(left) }
+    var inFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(left) {
+        if (left == null && inFocus) next.askUntilTaken()
+        shown = left
+    }
+    val text = left ?: shown ?: return
+    ActionButton(text, Icons.Timer, onClick, modifier.onFocusChanged { inFocus = it.hasFocus }, height = 40.dp, tint = AurralColors.Brand, focusKey = "np:sleep")
 }
 
 /** When the sleep timer stops the music, kept up to date; null while it is off. */

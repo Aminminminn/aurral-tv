@@ -169,9 +169,9 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
                     val ended = player.playbackState == Player.STATE_ENDED
                     player.addMediaItems(items)
                     if (ended) {
+                        // It plays on by itself, unless it was paused with that song, as by the sleep timer.
                         player.seekToNextMediaItem()
                         player.prepare()
-                        player.play()
                     }
                 }
             } catch (_: Exception) {
