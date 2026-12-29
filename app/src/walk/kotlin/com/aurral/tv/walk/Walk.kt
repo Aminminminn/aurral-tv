@@ -68,7 +68,7 @@ class Walk : Instrumentation() {
         finish(Activity.RESULT_OK, result)
     }
 
-    /** `R8@300`: Right eight times, 300 ms apart. Letters: U D L R, O for OK, B for Back, M for Menu, P for Play/Pause, V to paste. `=text` waits for focus on it. */
+    /** `R8@300`: Right eight times, 300 ms apart. Letters: U D L R, O for OK, B for Back, M for Menu, P for Play/Pause, V to paste. `=text` waits for focus on it, and `"daft_punk` types that on Search's keys. */
     private fun keys(script: String) {
         for (step in script.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
             if (step.startsWith("=")) {
@@ -76,6 +76,13 @@ class Walk : Instrumentation() {
                 while (FocusLog.now?.contains(step.drop(1)) != true) {
                     check(SystemClock.uptimeMillis() < end) { "focus on ${FocusLog.now}, not $step" }
                     pause(50)
+                }
+                continue
+            }
+            if (step.startsWith("\"")) {
+                for (char in step.drop(1).replace('_', ' ')) {
+                    sendStringSync(char.toString())
+                    pause(150)
                 }
                 continue
             }
@@ -162,6 +169,6 @@ class Walk : Instrumentation() {
          * account or its server, or opens the keyboard, which has the keys to itself. Nor
          * may it ask the server for music it doesn't have: that is really downloaded.
          */
-        val NOT_PRESSED = Regex("(?i)browse:save|add to playlist|add to library|release|request|download|activity:|playlist:run|retry|try again|quick scan|full scan|TV's settings|\\bmic\\b|another user|header|sign.?out|remove|delete|cancel|account|proxy|server|scan|switch|bar:user|field|password|look:code|clear|new playlist|pl:new|rename|\\bpw")
+        val NOT_PRESSED = Regex("(?i)browse:save|add to playlist|add to library|release|request|download|activity:|playlist:run|retry|try again|quick scan|full scan|TV's settings|\\bmic\\b|another user|header|sign.?out|remove|delete|cancel|account|proxy|server|scan|switch|bar:user|field|key:tv|password|look:code|clear|new playlist|pl:new|rename|\\bpw")
     }
 }

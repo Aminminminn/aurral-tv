@@ -1,9 +1,11 @@
 package com.aurral.tv.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -15,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -22,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
+import com.aurral.tv.core.AurralApi
 import com.aurral.tv.core.BrowseCategory
 import com.aurral.tv.core.CatalogAlbum
 import com.aurral.tv.core.CatalogArtist
@@ -31,9 +36,11 @@ import com.aurral.tv.core.LibrarySearch
 import com.aurral.tv.core.LibrarySearchAlbum
 import com.aurral.tv.core.LibrarySearchArtist
 import com.aurral.tv.core.LibrarySearchPlaylist
+import com.aurral.tv.core.Spelling
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.VoiceRequest
 import com.aurral.tv.core.albumSongs
+import com.aurral.tv.core.artistImagePath
 import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.friendly
@@ -41,10 +48,14 @@ import com.aurral.tv.data.query
 import com.aurral.tv.ui.*
 import com.aurral.tv.ui.components.*
 import com.aurral.tv.ui.components.Text
+import com.aurral.tv.ui.nav.Navigator
 import com.aurral.tv.ui.nav.Route
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
@@ -67,6 +78,8 @@ private data class Results(
     val catalogFailed: Boolean,
     val catalogUnavailable: Boolean,
     val error: String?,
+    /** What may have been meant, for something that looks like a slip. */
+    val close: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = libraryTracks.isEmpty() && ownedArtists.isEmpty() && ownedAlbums.isEmpty() && playlists.isEmpty() &&
@@ -97,6 +110,41 @@ private fun bestMatch(query: String, artists: List<LibrarySearchArtist>, albums:
     val all = artists.map { Best.OfArtist(it) to score(it.name) } + albums.map { Best.OfAlbum(it) to score(it.title) } +
         songs.map { Best.OfSong(it) to score(it.title) } + playlists.map { Best.OfPlaylist(it) to score(it.name) }
     return all.filter { it.second < 9 }.minByOrNull { it.second }?.first
+}
+
+/** [ask], or null if it fails. */
+private suspend fun <T> attempt(ask: suspend () -> T): T? = try {
+    ask()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Names that [typed] may be a slip of. The server finds only words spelled
+ * right, so it is asked for parts of them: the Library first, which costs
+ * nothing, then the wider catalog, a public service, one part at a time and at
+ * most [tries] of them.
+ */
+private suspend fun closeNames(api: AurralApi, typed: String, tries: Int): List<String> = coroutineScope {
+    val parts = Spelling.parts(typed)
+    val library = parts.map { part -> async { attempt { api.searchLibrary(part) } } }.awaitAll().filterNotNull()
+    val own = withContext(Dispatchers.Default) {
+        Spelling.closest(
+            typed,
+            artists = library.flatMap { found -> found.artists.map { it.name } + found.albums.map { it.artistName } + found.tracks.map { it.artistName } },
+            titles = library.flatMap { found -> found.albums.map { it.title } + found.playlists.map { it.name } + found.tracks.map { it.title } },
+        )
+    }
+    if (own.isNotEmpty()) return@coroutineScope own
+    for (part in parts.take(tries)) {
+        val found = attempt { api.searchCatalog(part) } ?: break
+        if (found.status == "unavailable") break
+        val names = Spelling.closest(typed, found.artists.map { it.name }, found.albums.map { it.title } + found.tracks.map { it.title })
+        if (names.isNotEmpty()) return@coroutineScope names
+    }
+    emptyList()
 }
 
 /** Without case or accents, as the server compares names. */
@@ -180,10 +228,26 @@ fun SearchScreen() {
                 val catalog = runCatching { api.searchCatalog(q) }.getOrNull()
                 val lib = library.await()
                 val all = resultsOf(q, lib.getOrNull(), catalog, complete = true, error = lib.exceptionOrNull()?.friendly())
+                    // Back on this page, what was offered here before stays.
+                    .let { new -> results?.takeIf { it.query == q }?.let { new.copy(close = it.close) } ?: new }
                 if (all.error == null && !all.catalogFailed) app.cache.put(cacheKey(q), all)
                 lastCatalog = catalog
                 shown = turn
                 results = all
+                searching = false
+                // Nothing in the Library has these words. A slip? Asked only once the listener is likely
+                // done typing: with the remote, a letter can take more than a second.
+                if (all.best == null && all.error == null && all.close.isEmpty()) {
+                    delay(if (all.isEmpty) 700 else 2_000)
+                    val offered = (all.ownedArtists.map { it.name } + all.newArtists.take(3).map { it.name }).map(Spelling::plain)
+                    val close = closeNames(api, q, tries = if (all.catalogFailed || all.catalogUnavailable) 0 else if (all.isEmpty) 4 else 1)
+                        .filter { Spelling.plain(it) !in offered }
+                    if (close.isNotEmpty()) {
+                        val helped = all.copy(close = close)
+                        if (!all.catalogFailed) app.cache.put(cacheKey(q), helped)
+                        results = helped
+                    }
+                }
             } else {
                 library.await()
             }
@@ -210,9 +274,29 @@ fun SearchScreen() {
     val state = rememberLazyListState()
     // Another search starts at the top of its results.
     LaunchedEffect(r?.query) { state.scrollToItem(0) }
+    // Whether the keys are out, with what is found beside them.
+    var typing by rememberSaveable { mutableStateOf(false) }
+    val keys = remember { FocusRequester() }
+    var keysWanted by remember { mutableIntStateOf(0) }
+    LaunchedEffect(keysWanted) { if (keysWanted > 0) keys.askUntilTaken() }
+    val tvKeyboard = remember { TvKeyboard() }
+    fun toField() = runCatching { tvKeyboard.field.requestFocus() }
+    val bar = LocalBar.current
+    BackHandler(enabled = typing && !bar.hasFocus) { toField(); typing = false }
+
     // The keyboard's Search key goes on to the first result, once there is one.
     var submitted by remember { mutableStateOf(false) }
+    fun showAll() {
+        toField()
+        typing = false
+        submitted = true
+    }
+    fun searchFor(name: String) {
+        text.value = name
+        showAll()
+    }
     val focusManager = LocalFocusManager.current
+    val recent by app.store.recentSearches.collectAsState()
     LaunchedEffect(submitted, r) {
         if (!submitted || r == null || r.isEmpty || r.query != text.value.trim()) return@LaunchedEffect
         withFrameNanos {}
@@ -234,23 +318,59 @@ fun SearchScreen() {
                     }
                     TextInput(
                         value = if (speak?.listening == true) speak.heard else text.value,
-                        onValueChange = { text.value = it; submitted = false },
-                        onSubmit = { submitted = true },
+                        onValueChange = { if (it != text.value) { text.value = it; submitted = false } },
+                        onSubmit = ::showAll,
+                        onPress = { typing = true; keysWanted += 1 },
+                        tvKeyboard = tvKeyboard,
                         placeholder = if (speak?.listening == true) "Listening… say a song, album or artist, or “play” and its name" else "What do you want to listen to?",
                         imeAction = ImeAction.Search,
                         leading = Icons.Search,
                         focusKey = "search:field",
                         primary = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(if (typing) Modifier.focusProperties { down = keys } else Modifier),
                     )
                 }
+            }
+            if (typing) {
+                item("typing") {
+                    val hits = remember(r, recent) {
+                        if (r != null) hitsOf(r, actions, nav, app.store::addRecentSearch, ::searchFor, ::showAll)
+                        else recentHits(recent, ::searchFor) { runCatching { keys.requestFocus() }; app.store.clearRecentSearches() }
+                    }
+                    Typing(
+                        TypingHeight, keys,
+                        onType = { text.value += it },
+                        onDelete = { text.value = text.value.dropLast(1) },
+                        onClear = { text.value = "" },
+                        onTvKeyboard = tvKeyboard::open,
+                        about = r?.query.orEmpty(),
+                        hits = hits,
+                        note = when {
+                            r == null -> if (searching) "Searching…" else "What you're looking for shows here as you type."
+                            !r.complete -> "Searching…"
+                            r.error != null && r.catalogFailed -> "Search didn't work. ${r.error}"
+                            else -> "Nothing found for “${r.query}”."
+                        },
+                    )
+                }
+                return@LazyColumn
+            }
+            if (r == null && !searching && recent.isNotEmpty()) {
+                item("recent", "words") {
+                    Words("Recent searches", recent, "recent", ::searchFor) {
+                        ActionButton("Clear", Icons.Close, { toField(); app.store.clearRecentSearches() }, focusKey = "recent:clear")
+                    }
+                }
+            }
+            if (r != null && r.close.isNotEmpty()) {
+                item("close", "words") { Words(if (r.isEmpty) "Nothing found for “${r.query}”. Did you mean" else "Did you mean", r.close, "close", ::searchFor) }
             }
             when {
                 r == null && !searching -> browseAll(genres.data.orEmpty(), shelf.data?.categories.orEmpty())
                 r == null || (!r.complete && r.isEmpty) -> item("loading") { Loading(Modifier.height(200.dp), "Searching…", holdFocus = false) }
                 r.error != null && r.catalogFailed -> item("error") { EmptyView("Search didn't work", r.error) }
-                r.isEmpty -> item("none") { EmptyView("Nothing found for “${r.query}”", "Check the spelling, or try fewer words.") }
-                else -> found(r, actions, nav)
+                r.isEmpty -> if (r.close.isEmpty()) item("none") { EmptyView("Nothing found for “${r.query}”", "Check the spelling, or try fewer words.") }
+                else -> found(r, actions, nav, app.store::addRecentSearch)
             }
             if (r?.catalogUnavailable == true) {
                 item("offline") {
@@ -266,9 +386,84 @@ fun SearchScreen() {
     }
 }
 
+/** A row of words to press and search for. */
+@Composable
+private fun Words(title: String, words: List<String>, key: String, onPick: (String) -> Unit, end: @Composable () -> Unit = {}) {
+    Column(Modifier.wholeSection().staysInRow().padding(bottom = 24.dp)) {
+        SectionHeading(title)
+        LazyRow(contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(words, key = { it }) { word -> ActionButton(word, null, { onPick(word) }, Modifier.widthIn(max = 320.dp), focusKey = "$key:$word") }
+            item("end") { end() }
+        }
+    }
+}
+
+/** The lines beside the keys before anything is typed. */
+private fun recentHits(recent: List<String>, onPick: (String) -> Unit, onClear: () -> Unit): List<Hit> =
+    if (recent.isEmpty()) emptyList()
+    else recent.map { Hit("recent:$it", it, icon = Icons.History) { onPick(it) } } + Hit("recent:clear", "Clear recent searches", icon = Icons.Close, open = onClear)
+
+/** What was found as lines beside the keys: the best match, the Library's, then what isn't in it, and the way to all of it. */
+private fun hitsOf(r: Results, actions: Actions, nav: Navigator, seen: (String) -> Unit, onPick: (String) -> Unit, onAll: () -> Unit): List<Hit> {
+    fun ofArtist(artist: LibrarySearchArtist) = Hit("hit:artist:${artist.libraryId}:${artist.id}", artist.name, "Artist", artist.image, placeholder = Icons.Person, round = true) {
+        seen(artist.name)
+        nav.push(artist.route())
+    }
+    fun ofAlbum(album: LibrarySearchAlbum) = Hit(
+        "hit:album:${album.libraryId}", album.title, facts("Album", album.artistName), album.coverUrl,
+        onMore = { actions.collectionMenu(album.title, load = { api -> api.albumSongs(album.libraryId) }) },
+    ) {
+        seen(album.title)
+        nav.push(album.route())
+    }
+    fun ofSong(track: Track) = Hit("hit:song:${track.key}", track.title, facts("Song", track.artist), track.artworkUrl, onMore = { actions.trackMenu(track) }) {
+        seen(track.title)
+        actions.play(r.libraryTracks, r.libraryTracks.indexOf(track).coerceAtLeast(0))
+    }
+    fun ofPlaylist(playlist: LibrarySearchPlaylist) = Hit("hit:playlist:${playlist.id}", playlist.name, "Playlist", playlist.artwork(), placeholder = Icons.Playlists) {
+        seen(playlist.name)
+        nav.push(playlist.route())
+    }
+    return buildList {
+        r.close.take(3).forEach { add(Hit("close:$it", it, "Did you mean this?", icon = Icons.Search) { onPick(it) }) }
+        when (val best = r.best) {
+            is Best.OfArtist -> add(ofArtist(best.artist))
+            is Best.OfAlbum -> add(ofAlbum(best.album))
+            is Best.OfSong -> add(ofSong(best.track))
+            is Best.OfPlaylist -> add(ofPlaylist(best.playlist))
+            null -> Unit
+        }
+        r.ownedArtists.take(3).mapTo(this, ::ofArtist)
+        r.ownedAlbums.take(3).mapTo(this, ::ofAlbum)
+        r.libraryTracks.take(4).mapTo(this, ::ofSong)
+        r.playlists.take(2).mapTo(this, ::ofPlaylist)
+        r.newArtists.take(3).mapTo(this) { artist ->
+            Hit("hit:catartist:${artist.id}", artist.name, facts("Artist", NOT_IN_LIBRARY), artist.image ?: artistImagePath(artist.id), placeholder = Icons.Person, round = true) {
+                seen(artist.name)
+                nav.push(Route.Artist(mbid = artist.id, name = artist.name))
+            }
+        }
+        r.newAlbums.take(3).mapTo(this) { album ->
+            Hit("hit:catalbum:${album.id}", album.title, facts("Album", album.artistName, NOT_IN_LIBRARY), album.cover()) {
+                seen(album.title)
+                nav.push(album.route())
+            }
+        }
+        r.newTracks.take(3).mapTo(this) { track ->
+            Hit("hit:catsong:${track.key}", track.title, facts("Song", track.artist, NOT_IN_LIBRARY), track.artworkUrl, onMore = { actions.trackMenu(track) }) { actions.trackMenu(track) }
+        }
+        if (!r.isEmpty) add(Hit("hit:all", "Show all results", icon = Icons.More, open = onAll))
+    }.distinctBy { it.key }
+}
+
+private const val NOT_IN_LIBRARY = "Not in Library"
+
 /** Where a section in focus stops, under the search field as it stands at the top, and the height of its heading. */
 private val SectionTop = 103.dp
 private val Heading = 41.dp
+
+/** From under the field to the bottom of the screen. */
+private val TypingHeight = 540.dp - BarBottom - SectionTop
 
 @Composable
 private fun SectionHeading(text: String) = Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.height(Heading).padding(start = ScreenPadding, top = 0.dp))
@@ -321,17 +516,17 @@ private fun Tile(tile: BrowseTile) {
     }
 }
 
-private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv.ui.nav.Navigator) {
-    if (r.best != null) item("best", "best") { BestMatch(r.best, r.libraryTracks) }
-    songs("Songs", "search:song", r.libraryTracks.take(5), onPlay = { actions.play(r.libraryTracks, it) }, onMore = { actions.trackMenu(r.libraryTracks[it], r.libraryTracks, it) }, actions)
+private fun LazyListScope.found(r: Results, actions: Actions, nav: Navigator, seen: (String) -> Unit) {
+    if (r.best != null) item("best", "best") { BestMatch(r.best, r.libraryTracks, seen) }
+    songs("Songs", "search:song", r.libraryTracks.take(5), onPlay = { seen(r.libraryTracks[it].title); actions.play(r.libraryTracks, it) }, onMore = { actions.trackMenu(r.libraryTracks[it], r.libraryTracks, it) }, actions)
     if (r.ownedArtists.isNotEmpty() || r.newArtists.isNotEmpty()) {
         item("artists", "shelf") {
             Shelf("Artists") {
                 items(r.ownedArtists, key = { "own:${it.id}:${it.libraryId}" }) { artist ->
-                    MediaCard(artist.name, "In your Library", artist.image, { nav.push(artist.route()) }, round = true, focusKey = "search:artist:${artist.id}")
+                    MediaCard(artist.name, "In your Library", artist.image, { seen(artist.name); nav.push(artist.route()) }, round = true, focusKey = "search:artist:${artist.id}")
                 }
                 items(r.newArtists, key = { "cat:${it.id}" }) { artist ->
-                    CatalogArtistCard(artist.id, artist.name, artist.image, artist.disambiguation, "search:catartist:${artist.id}")
+                    CatalogArtistCard(artist.id, artist.name, artist.image, artist.disambiguation, "search:catartist:${artist.id}", onOpen = { seen(artist.name) })
                 }
             }
         }
@@ -341,7 +536,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv
             Shelf("Albums") {
                 items(r.ownedAlbums, key = { "own:${it.libraryId}" }) { album ->
                     MediaCard(
-                        album.title, album.artistName, album.coverUrl, { nav.push(album.route()) },
+                        album.title, album.artistName, album.coverUrl, { seen(album.title); nav.push(album.route()) },
                         onLongClick = {
                             actions.collectionMenu(album.title, load = { api -> api.albumSongs(album.libraryId) })
                         },
@@ -349,13 +544,12 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv
                     )
                 }
                 items(r.newAlbums, key = { "cat:${it.id}" }) { album ->
-                    val mbid = album.id!!
                     MediaCard(
                         album.title,
-                        facts("Not in Library", album.artistName),
-                        album.coverUrl ?: releaseGroupCoverPath(mbid, album.artistName, album.title),
-                        { nav.push(Route.Album(releaseGroupMbid = mbid, title = album.title, artist = album.artistName, artistMbid = album.artistMbid)) },
-                        focusKey = "search:catalbum:$mbid",
+                        facts(NOT_IN_LIBRARY, album.artistName),
+                        album.cover(),
+                        { seen(album.title); nav.push(album.route()) },
+                        focusKey = "search:catalbum:${album.id}",
                     )
                 }
             }
@@ -366,7 +560,7 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv
             Shelf("Playlists") {
                 items(r.playlists, key = { it.id }) { playlist ->
                     MediaCard(
-                        playlist.name, playlist.trackCount?.let { songCount(it) }, playlist.artwork(), { nav.push(playlist.route()) },
+                        playlist.name, playlist.trackCount?.let { songCount(it) }, playlist.artwork(), { seen(playlist.name); nav.push(playlist.route()) },
                         placeholder = Icons.Playlists, focusKey = "search:playlist:${playlist.id}",
                     )
                 }
@@ -374,11 +568,13 @@ private fun LazyListScope.found(r: Results, actions: Actions, nav: com.aurral.tv
         }
     }
     val more = r.newTracks.take(5)
-    songs("More songs", "search:catsong", more, onPlay = { actions.trackMenu(more[it]) }, onMore = { actions.trackMenu(more[it]) }, actions, "Not in Library")
+    songs("More songs", "search:catsong", more, onPlay = { actions.trackMenu(more[it]) }, onMore = { actions.trackMenu(more[it]) }, actions, NOT_IN_LIBRARY)
 }
 
 private fun LibrarySearchArtist.route() = Route.Artist(libraryId = libraryId.ifBlank { null }, mbid = id.takeIf { hasMbid }, name = name)
 private fun LibrarySearchAlbum.route() = Route.Album(albumId = libraryId, title = title, artist = artistName)
+private fun CatalogAlbum.route() = Route.Album(releaseGroupMbid = id, title = title, artist = artistName, artistMbid = artistMbid)
+private fun CatalogAlbum.cover() = coverUrl ?: releaseGroupCoverPath(id!!, artistName, title)
 private fun LibrarySearchPlaylist.route() = Route.Playlist(id, name, isFlow = sourceFlowId != null)
 private fun LibrarySearchPlaylist.artwork() = "/api/playlists/artwork/$id"
 
@@ -397,7 +593,7 @@ private fun LazyListScope.songs(title: String, keyPrefix: String, tracks: List<T
 }
 
 @Composable
-private fun BestMatch(best: Best, songs: List<Track>) {
+private fun BestMatch(best: Best, songs: List<Track>, seen: (String) -> Unit) {
     val nav = LocalNavigator.current
     val actions = rememberActions()
     val round = best is Best.OfArtist
@@ -411,6 +607,7 @@ private fun BestMatch(best: Best, songs: List<Track>) {
         SectionHeading("Best match")
         Pressable(
             {
+                seen(title)
                 when (best) {
                     is Best.OfArtist -> nav.push(best.artist.route())
                     is Best.OfAlbum -> nav.push(best.album.route())

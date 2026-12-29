@@ -103,6 +103,7 @@ class PlaybackService : MediaSessionService() {
         ).also { it.start() }
         songs.start { player }
         remote = RemotePlayback(app, player).also { it.start() }
+        scope.launch { app.sleepTimer.run(mix) { player } }
     }
 
     /** The first player, or one for the next song in a crossfade, which gets audio focus once it takes over. */

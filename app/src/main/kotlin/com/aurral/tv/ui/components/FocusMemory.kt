@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
@@ -188,6 +189,14 @@ fun Modifier.rememberFocus(key: String, primary: Boolean = false): Modifier = co
     focusRequester(requester).onFocusChanged {
         FocusLog.write(key, it.isFocused)
         memory.focusChanged(key, requester, it.isFocused)
+    }
+}
+
+/** Asks for focus until it is given: an item that has only just come on screen can turn it down. */
+suspend fun FocusRequester.askUntilTaken() {
+    repeat(20) {
+        withFrameNanos {}
+        if (runCatching { requestFocus() }.getOrDefault(false)) return
     }
 }
 

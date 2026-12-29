@@ -20,6 +20,18 @@ class PretendAurral : AutoCloseable {
     /** The album last played. */
     @Volatile var lastPlayed: Int? = null
 
+    /** The artists a search of the Library finds, by the starts of their words as Aurral does. */
+    val searchable = listOf("Mariah Carey", "The Paper Lanterns", "Paper Moon", "Marble Fox")
+
+    /** Those only the wider catalog has. */
+    val catalog = listOf("Radiohead", "Radio Dept.")
+
+    /** Albums out lately, as `title|date`. */
+    @Volatile var releases = emptyList<String>()
+
+    /** What was searched for in the wider catalog, a service on the internet. */
+    val catalogSearches = CopyOnWriteArrayList<String>()
+
     /** Each request as `METHOD /path`, with whose token it had. */
     val requests = CopyOnWriteArrayList<Pair<String, String?>>()
 
@@ -70,7 +82,25 @@ class PretendAurral : AutoCloseable {
             json("{}")
         }
         "/auth/logout" -> json("{}")
+        "/search/library" -> {
+            val found = searchable.matching(request).joinToString { """{"id":"$it","libraryId":"${searchable.indexOf(it) + 1}","name":"$it"}""" }
+            json("""{"query":"","artists":[$found],"albums":[],"tracks":[],"playlists":[]}""")
+        }
+        "/search/unified" -> {
+            catalogSearches += request.url.queryParameter("q").orEmpty()
+            json("""{"status":"ok","artists":[${catalog.matching(request).joinToString { """{"id":"mbid-$it","name":"$it"}""" }}],"albums":[],"tracks":[]}""")
+        }
+        "/library/recent-releases" -> json(releases.mapIndexed { at, release ->
+            val (title, date) = release.split('|')
+            """{"id":"rg$at","releaseGroupMbid":"rg$at","title":"$title","artistName":"Artist $at","artistMbid":"a$at","releaseDate":"$date","coverUrl":null,"albumType":"Album","available":false}"""
+        }.toString())
         else -> MockResponse(code = 404, body = """{"error":"not_found"}""")
+    }
+
+    /** The names in which every word asked for starts a word. */
+    private fun List<String>.matching(request: RecordedRequest): List<String> {
+        val words = request.url.queryParameter("q").orEmpty().lowercase().split(' ').filter { it.isNotEmpty() }
+        return filter { name -> words.isNotEmpty() && words.all { word -> name.lowercase().split(' ').any { it.startsWith(word) } } }
     }
 
     private fun json(body: String) = MockResponse(body = body)

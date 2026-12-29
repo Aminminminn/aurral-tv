@@ -293,6 +293,166 @@ class ScreensTest {
         waitForFocus(card)
     }
 
+    // Search
+
+    private fun openSearch() {
+        openHome()
+        press(Key.DirectionUp)
+        waitForFocus("bar:Home")
+        press(Key.DirectionRight)
+        waitForFocus("bar:Search")
+        press(Key.DirectionCenter)
+        waitForFocus("search:field")
+    }
+
+    /** Works the keys beside the results, from whichever has focus, as a listener would: up or down first, then across. */
+    private fun type(text: String) {
+        val rows = (('a'..'z') + ('1'..'9') + '0').chunked(6)
+        fun spot(key: String): Pair<Int, Int> = when (key) {
+            "space" -> 6 to 0
+            else -> rows.indexOfFirst { key.single() in it }.let { it to rows[it].indexOf(key.single()) }
+        }
+        for (char in text) {
+            val key = if (char == ' ') "space" else "$char"
+            val (row, column) = spot(key)
+            val (fromRow, fromColumn) = spot(FocusLog.now!!.removePrefix("key:"))
+            press(if (row > fromRow) Key.DirectionDown else Key.DirectionUp, times = kotlin.math.abs(row - fromRow))
+            val at = if (row == 6) 0 else if (fromRow == 6) spot(FocusLog.now!!.removePrefix("key:")).second else fromColumn
+            press(if (column > at) Key.DirectionRight else Key.DirectionLeft, times = if (row == 6) 0 else kotlin.math.abs(column - at))
+            if (row == 6 && FocusLog.now != "key:space") press(Key.DirectionLeft, times = 3)
+            assertEquals("key:$key", FocusLog.now)
+            press(Key.DirectionCenter)
+        }
+    }
+
+    @Test fun `typing with the remote shows results beside the keys, and Back shows them all`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("pa")
+        waitForText("The Paper Lanterns")
+        assertEquals("the keys keep focus as results come", "key:a", FocusLog.now)
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:artist:3")
+        press(Key.DirectionRight)
+        waitForFocus("hit:artist:3")
+        press(Key.DirectionDown)
+        waitForFocus("hit:artist:2")
+        press(Key.DirectionLeft)
+        waitForFocus("key:f")
+        press(Key.DirectionRight)
+        waitForFocus("hit:artist:2")
+        press(Key.DirectionLeft)
+
+        back()
+        waitForFocus("search:field")
+        waitForText("Best match")
+        press(Key.DirectionDown)
+        waitForFocus("search:best")
+
+        // The field has text in it, whose cursor doesn't get in the way.
+        press(Key.DirectionUp)
+        waitForFocus("search:field")
+        press(Key.DirectionLeft)
+        press(Key.DirectionRight)
+        assertEquals("search:field", FocusLog.now)
+        press(Key.DirectionUp)
+        waitForFocus("bar:Search")
+        press(Key.DirectionDown)
+        waitForFocus("search:field")
+    }
+
+    @Test fun `a result opened from the keys is one Back away, and is a recent search from then on`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("mar")
+        waitForText("Marble Fox")
+        press(Key.DirectionRight, times = 6)
+        waitForFocus("hit:artist:")
+        val opened = FocusLog.now!!
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { FocusLog.now.let { it != null && !it.startsWith("hit:") } }
+        assertEquals("opened $opened, now on ${FocusLog.now}, requests ${server.requests.takeLast(4).map { it.first }}", 1, app.store.recentSearches.value.size)
+        val name = app.store.recentSearches.value.single()
+        back()
+        waitForFocus(opened)
+
+        // Closing the keys and emptying the field brings the recent searches up.
+        back()
+        waitForFocus("search:field")
+        press(Key.DirectionCenter)
+        waitForFocus("key:")
+        repeat(3) { compose.onAllNodes(isFocused()).onLast().performKeyInput { pressKey(Key.Backspace) } }
+        waitForFocus("key:")
+        waitForText("Clear recent searches")
+        back()
+        waitForFocus("search:field")
+        waitForText("Recent searches")
+        press(Key.DirectionDown)
+        waitForFocus("recent:$name")
+        press(Key.DirectionCenter)
+        waitForFocus("search:best")
+
+        app.store.clearRecentSearches()
+        assertFalse(shows("Recent searches"))
+    }
+
+    @Test fun `a slip in a name in the Library is caught there`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("maria")
+        waitForText("Mariah Carey")
+        type(" cary")
+        waitForText("Did you mean this?")
+        assertEquals("only what was typed went to the internet", emptyList<String>(), server.catalogSearches.filterNot { "maria cary".startsWith(it) })
+        back()
+        waitForFocus("search:field")
+        waitForText("Did you mean")
+        press(Key.DirectionDown)
+        waitForFocus("close:Mariah Carey")
+        press(Key.DirectionCenter)
+        waitForFocus("search:best")
+        assertFalse(shows("Did you mean"))
+    }
+
+    @Test fun `a slip in a name outside the Library is looked up a few times at most`() {
+        openSearch()
+        press(Key.DirectionCenter)
+        waitForFocus("key:a")
+        type("radiohed")
+        waitForText("Did you mean this?")
+        assertTrue(shows("Radiohead"))
+        val before = server.catalogSearches.size
+        back()
+        press(Key.DirectionCenter)
+        waitForFocus("key:")
+        type("xq")
+        waitForText("Nothing found for")
+        compose.mainClock.advanceTimeBy(3_000)
+        Thread.sleep(500)
+        compose.waitForIdle()
+        assertTrue("${server.catalogSearches}", server.catalogSearches.size - before <= 6)
+    }
+
+    @Test fun `new releases are on Home when there are any`() {
+        server.releases = listOf("Abominable|2026-12-18", "Not Out Yet|2999-01-09")
+        openHome()
+        compose.waitUntil(10_000) { server.requests.any { it.first == "GET /library/recent-releases" } }
+        press(Key.DirectionDown, times = 4)
+        waitForFocus("added:")
+        waitForText("New releases")
+        press(Key.DirectionDown)
+        waitForText("New releases")
+        waitForFocus("new:rg0")
+        waitForText("18 December")
+        press(Key.DirectionRight)
+        waitForFocus("new:rg1")
+        waitForText("Out 9 January")
+        assertTrue(shows("Out 9 Jan • Artist 1"))
+    }
+
     // Users and servers
 
     @Test fun `a mistyped address is explained`() {

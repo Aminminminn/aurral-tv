@@ -82,6 +82,8 @@ private data class UserSettings(
     val queueSource: LibrarySource? = null,
     /** The keys of that queue's songs, to know it by when another player hands it back. */
     val queueSongs: List<String> = emptyList(),
+    /** What was opened from Search, by name, the last one first. */
+    val recentSearches: List<String> = emptyList(),
 )
 
 /**
@@ -140,6 +142,24 @@ class AppStore(private val prefs: SharedPreferences) {
     fun libraryFilter(tab: String): LibraryFilter = current().libraryFilters[tab] ?: LibraryFilter()
 
     fun saveLibraryFilter(tab: String, filter: LibraryFilter) = update { it.copy(libraryFilters = it.libraryFilters + (tab to filter)) }
+
+    private val _recentSearches = MutableStateFlow(current().recentSearches)
+    /** The names of what the user opened from Search on this TV, the last one first. */
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    /** Puts [name] first among the recent searches, once however it is written. */
+    fun addRecentSearch(name: String) {
+        val said = name.trim()
+        if (said.isNotEmpty()) saveRecentSearches(listOf(said) + _recentSearches.value.filterNot { it.equals(said, ignoreCase = true) })
+    }
+
+    fun clearRecentSearches() = saveRecentSearches(emptyList())
+
+    private fun saveRecentSearches(names: List<String>) {
+        val kept = names.take(RECENT_SEARCHES)
+        update { it.copy(recentSearches = kept) }
+        _recentSearches.value = kept
+    }
 
     /** The same person on two servers is two users. */
     private fun userKey(session: Session) = "${session.serverUrl}|${session.user?.id}"
@@ -254,6 +274,7 @@ class AppStore(private val prefs: SharedPreferences) {
             val theirs = users[userKey(session)] ?: UserSettings()
             _settings.value = theirs.playback
             _appearance.value = theirs.appearance
+            _recentSearches.value = theirs.recentSearches
         }
         _session.value = session
     }
@@ -270,6 +291,9 @@ class AppStore(private val prefs: SharedPreferences) {
         const val KEY_UPDATE_ASKED_AT = "updateAskedAt"
         const val KEY_UPDATE_WANTED = "updateWanted"
         const val KEY_UPDATING_TO = "updatingTo"
+
+        /** How many recent searches are kept. */
+        const val RECENT_SEARCHES = 8
 
         /** In place of a user's key: settings for whoever signs in next. */
         const val NEXT_USER = ""

@@ -595,6 +595,9 @@ class AurralApi(
 
     suspend fun madeForYou(): MadeForYou = get("discover/playlists/made-for-you")
 
+    /** Albums out in the last three months that aren't in the Library, newest month first, then those to come. */
+    suspend fun newReleases(): List<NewRelease> = get("library/recent-releases")
+
     suspend fun browseShelf(featured: Boolean = false): BrowseShelf =
         get("discover/playlists", mapOf("scope" to if (featured) "featured" else null))
 

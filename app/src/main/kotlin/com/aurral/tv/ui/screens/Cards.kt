@@ -8,10 +8,13 @@ import com.aurral.tv.core.BrowsePlaylistSummary
 import com.aurral.tv.core.Flow
 import com.aurral.tv.core.LibAlbum
 import com.aurral.tv.core.LibArtist
+import com.aurral.tv.core.NewRelease
 import com.aurral.tv.core.RadioArtist
 import com.aurral.tv.core.StaticPlaylist
 import com.aurral.tv.core.artistImagePath
 import com.aurral.tv.core.favoriteEntityId
+import com.aurral.tv.core.releaseDay
+import com.aurral.tv.core.releaseGroupCoverPath
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.ui.Icons
 import com.aurral.tv.ui.LocalApi
@@ -110,17 +113,34 @@ fun LibArtistCard(artist: LibArtist, focusKey: String, modifier: Modifier = Modi
 
 /** An artist known only by MBID, from discovery or search. */
 @Composable
-fun CatalogArtistCard(mbid: String, name: String, image: String?, subtitle: String?, focusKey: String, modifier: Modifier = Modifier) {
+fun CatalogArtistCard(mbid: String, name: String, image: String?, subtitle: String?, focusKey: String, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
     val nav = LocalNavigator.current
     MediaCard(
         title = name,
         subtitle = subtitle,
         artwork = image ?: artistImagePath(mbid),
         round = true,
-        onClick = { nav.push(Route.Artist(mbid = mbid, name = name)) },
+        onClick = { onOpen(); nav.push(Route.Artist(mbid = mbid, name = name)) },
         hero = HeroInfo(name, facts("Artist", subtitle), artwork = image ?: artistImagePath(mbid), person = true),
         focusKey = focusKey,
         modifier = modifier,
+    )
+}
+
+/** An album out lately or soon, which may not be in the Library yet. */
+@Composable
+fun NewReleaseCard(release: NewRelease, focusKey: String) {
+    val nav = LocalNavigator.current
+    val cover = release.coverUrl ?: releaseGroupCoverPath(release.releaseGroupMbid, release.artistName, release.title)
+    MediaCard(
+        title = release.title,
+        subtitle = facts(releaseDay(release.releaseDate, short = true), release.artistName),
+        artwork = cover,
+        onClick = {
+            nav.push(Route.Album(release.libraryAlbumId, release.releaseGroupMbid, release.title, release.artistName, release.artistMbid))
+        },
+        hero = HeroInfo(release.title, facts(release.albumType ?: "Album", release.artistName, releaseDay(release.releaseDate)), artwork = cover),
+        focusKey = focusKey,
     )
 }
 

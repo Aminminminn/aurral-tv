@@ -3,7 +3,7 @@ package com.aurral.tv.playback
 import android.util.Log
 import androidx.media3.common.Player
 
-/** The player's volume, made of what levels a song and what fades it, so neither undoes the other. */
+/** The player's volume, made of what levels a song and what fades it, so none undoes another. */
 class VolumeMix(private var player: Player) {
     /** From levelling loud songs. */
     var level = 1f
@@ -19,6 +19,17 @@ class VolumeMix(private var player: Player) {
             apply()
         }
 
+    /** From the sleep timer, as the music is about to stop. */
+    var sleep = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            apply()
+        }
+
+    /** What [volume] comes to for the song a crossfade is taking out, which has a player to itself. */
+    fun outgoing(volume: Float): Float = if (Silence.on) 0f else volume * sleep
+
     /** Works [next] from now on, starting it at [fade]. The player before keeps the volume it has. */
     fun moveTo(next: Player, fade: Float) {
         player = next
@@ -26,7 +37,7 @@ class VolumeMix(private var player: Player) {
     }
 
     private fun apply() {
-        player.volume = if (Silence.on) 0f else level * fade
+        player.volume = if (Silence.on) 0f else level * fade * sleep
     }
 }
 

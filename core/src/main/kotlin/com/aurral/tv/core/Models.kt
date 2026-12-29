@@ -346,6 +346,25 @@ data class Discovery(
     val globalTop: List<DiscoverArtist> = emptyList(),
 )
 
+/**
+ * An album out lately, or soon, by an artist in the Library or one Aurral
+ * recommends, from `GET /api/library/recent-releases`.
+ */
+@Serializable
+data class NewRelease(
+    val releaseGroupMbid: String,
+    val title: String = "",
+    val artistName: String = "",
+    val artistMbid: String? = null,
+    /** `2026-12-19`. */
+    val releaseDate: String? = null,
+    val coverUrl: String? = null,
+    /** `Album`, `EP` or `Single`. */
+    val albumType: String? = null,
+    /** Set once songs of it are in the Library. */
+    @Serializable(NullableFlexibleIdSerializer::class) val libraryAlbumId: String? = null,
+)
+
 @Serializable
 data class BrowsePlaylistSummary(
     /** `deezer`, `mix`, `discovery` or `community`. */

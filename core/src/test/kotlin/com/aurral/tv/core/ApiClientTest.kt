@@ -279,6 +279,16 @@ class ApiClientTest {
         assertEquals("""{"listenbrainz":null}""", body)
     }
 
+    @Test fun `new releases are read whether or not songs of them are in the Library`() = runTest {
+        server.enqueue(MockResponse(body = """[
+            {"id":"g1","artistId":"3915","artistName":"One","artistMbid":"m1","releaseGroupMbid":"g1","albumName":"New","title":"New","releaseDate":"2026-12-18","coverUrl":"https://x/1.jpg","albumType":"Album","secondaryTypes":[],"available":false},
+            {"id":"g2","artistName":"Two","artistMbid":null,"releaseGroupMbid":"g2","title":"Half here","releaseDate":"2026-12-04","coverUrl":null,"albumType":null,"available":true,"libraryAlbumId":77}]"""))
+        val (new, here) = AurralApi(http, base()).newReleases()
+        assertEquals("/api/library/recent-releases", server.takeRequest().url.encodedPath)
+        assertEquals(NewRelease("g1", "New", "One", "m1", "2026-12-18", "https://x/1.jpg", "Album", null), new)
+        assertEquals("77", here.libraryAlbumId)
+    }
+
     @Test fun `a stored layout is completed like the server does`() {
         val layout = normalizeDiscoverLayout(
             listOf(DiscoverLayoutEntry("globalTop", false), DiscoverLayoutEntry("globalTop", true), DiscoverLayoutEntry("removed", true)),

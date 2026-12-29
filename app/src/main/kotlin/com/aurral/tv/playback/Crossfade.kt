@@ -63,6 +63,13 @@ class Crossfade(
     fun start() {
         player.addListener(this)
         scope.launch { while (isActive) delay(step()) }
+        // At once, as the song may be about to end.
+        scope.launch {
+            app.sleepTimer.set.collect {
+                if (stopsAfterSong) dropIncoming()
+                if (incoming == null) player.pauseAtEndOfMediaItems = stopsAfterSong
+            }
+        }
     }
 
     fun stop() {
@@ -76,9 +83,9 @@ class Crossfade(
     private fun step(): Long {
         outgoing?.let { return follow(it) }
         val seconds = app.store.settings.value.crossfadeSeconds
-        if (seconds <= 0) {
+        if (seconds <= 0 || stopsAfterSong) {
             dropIncoming()
-            return 1_000
+            return if (stopsAfterSong) 500 else 1_000
         }
         if (!player.isPlaying) return 500
         val entry = player.currentMediaItem?.let(MediaItems::entryId) ?: return 500
@@ -162,6 +169,7 @@ class Crossfade(
         old.removeListener(this)
         val out = Outgoing(old, startMs, lengthMs, mix.level).also { outgoing = it }
         old.addListener(out)
+        new.pauseAtEndOfMediaItems = stopsAfterSong
         mix.moveTo(new, fade = 0f)
         out.enhancer = leveler.moveTo(new)
         player = new
@@ -181,7 +189,7 @@ class Crossfade(
         } else {
             // Also held back while another app has the sound for a moment.
             out.player.playWhenReady = player.playWhenReady && player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
-            out.player.volume = out.level * fadeOut(gone)
+            out.player.volume = mix.outgoing(out.level * fadeOut(gone))
         }
         val into = player.currentPosition.toFloat() / out.lengthMs
         mix.fade = fadeIn(into)
@@ -194,7 +202,7 @@ class Crossfade(
         val dropped = incoming ?: return
         incoming = null
         dropped.player.release()
-        player.pauseAtEndOfMediaItems = false
+        player.pauseAtEndOfMediaItems = stopsAfterSong
         if (gaveUpFocus) setOwnsFocus(player, true)
         gaveUpFocus = false
     }
@@ -219,9 +227,23 @@ class Crossfade(
     /** The song ran out before its fade began, as when the TV was too busy. The music goes on without one. */
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
+        if (stopsAfterSong) return fallAsleep()
         startOver()
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
         player.play()
+    }
+
+    /** Whether the sleep timer is to stop the music with the song playing. That song isn't faded into another. */
+    private val stopsAfterSong get() = app.sleepTimer.set.value == Sleep.EndOfSong
+
+    /** The song the sleep timer waited for is over, and the player has paused: ready to go on with the next one another day. */
+    private fun fallAsleep() {
+        app.sleepTimer.turnOff()
+        startOver()
+        when {
+            player.repeatMode == Player.REPEAT_MODE_ONE -> player.seekTo(0)
+            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+        }
     }
 
     private fun startOver() {

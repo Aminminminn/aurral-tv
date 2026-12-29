@@ -70,6 +70,7 @@ import com.aurral.tv.ui.components.Text
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import com.aurral.tv.AurralTvApp
 import com.aurral.tv.core.ApiException
 import com.aurral.tv.core.Lyrics
 import com.aurral.tv.core.Track
@@ -79,9 +80,11 @@ import com.aurral.tv.core.libraryArtistCoverPath
 import com.aurral.tv.core.lineAt
 import com.aurral.tv.data.query
 import com.aurral.tv.playback.SHIELD_SOUND_SETTING
+import com.aurral.tv.playback.Sleep
 import com.aurral.tv.playback.SoundFix
 import com.aurral.tv.playback.SoundPath
 import com.aurral.tv.playback.artworkUrl
+import com.aurral.tv.playback.minutesLeft
 import com.aurral.tv.playback.rememberPlaybackPosition
 import com.aurral.tv.playback.soundCheck
 import com.aurral.tv.playback.soundPath
@@ -266,14 +269,6 @@ fun NowPlayingScreen() {
 
 private fun FocusRequester.tryRequest(): Boolean = runCatching { requestFocus() }.getOrDefault(false)
 
-/** Asks for focus until it is given: an item that has only just come on screen can turn it down. */
-private suspend fun FocusRequester.askUntilTaken() {
-    repeat(20) {
-        withFrameNanos {}
-        if (tryRequest()) return
-    }
-}
-
 /** The artist's photo over the whole screen; their Library cover, or the album cover's colors, without one. */
 @Composable
 private fun ArtistPhoto(track: Track, show: Boolean) {
@@ -393,6 +388,7 @@ private fun Controls(
             )
             RoundButton(Icons.More, "More", {
                 actions.trackMenu(track, extra = listOfNotNull(
+                    MenuItem("Sleep timer", Icons.Timer) { sleepMenu(menu, app) },
                     soundCheck(app, track, player.currentUsesFlacCopy(), path)?.let { check ->
                         MenuItem("Sound quality", Icons.Equalizer) {
                             menu.show(
@@ -410,6 +406,9 @@ private fun Controls(
                     },
                 ))
             }, up, iconSize = 18.dp, focusKey = "np:more")
+            sleepLabel()?.let { left ->
+                ActionButton(left, Icons.Timer, { sleepMenu(menu, app) }, up, height = 40.dp, tint = AurralColors.Brand, focusKey = "np:sleep")
+            }
         }
         Row(Modifier.align(Alignment.TopEnd).padding(end = 51.dp, top = 420.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             ActionButton("Lyrics", Icons.Lyrics, { onPanel(Panel.Lyrics) }, Modifier.focusRequester(lyricsFocus), height = 40.dp, focusKey = "np:lyrics")
@@ -417,6 +416,44 @@ private fun Controls(
             ActionButton("Dark mode", Icons.Moon, { app.store.updateAppearance { it.copy(hidePhoto = !it.hidePhoto) } }, height = 40.dp, tint = if (look.hidePhoto) AurralColors.Brand else null, focusKey = "np:dark")
         }
     }
+}
+
+/** When the sleep timer stops the music, kept up to date; null while it is off. */
+@Composable
+private fun sleepLabel(): String? {
+    val app = LocalApp.current
+    val sleep by app.sleepTimer.set.collectAsState()
+    val left by produceState(0L, sleep) {
+        while (true) {
+            value = (sleep as? Sleep.After)?.let(app.sleepTimer::left) ?: return@produceState
+            delay(1_000)
+        }
+    }
+    return when (sleep) {
+        null -> null
+        Sleep.EndOfSong -> "End of song"
+        is Sleep.After -> if (left > 0) minutesText(minutesLeft(left)) else "Stopping"
+    }
+}
+
+private fun minutesText(minutes: Int) = if (minutes == 60) "1 hour" else "$minutes min"
+
+/** How long the music plays on for, for whoever falls asleep to it. */
+private fun sleepMenu(menu: MenuHost, app: AurralTvApp) {
+    val timer = app.sleepTimer
+    val on = timer.set.value
+    menu.show(
+        "Sleep timer",
+        buildList {
+            if (on != null) add(MenuItem("Turn off the timer", Icons.Close) { timer.turnOff(); app.toaster.show("The music plays on.") })
+            for (minutes in listOf(15, 30, 60)) {
+                val text = if (minutes == 60) "1 hour" else "$minutes minutes"
+                add(MenuItem(text, Icons.Timer) { timer.stopAfter(minutes); app.toaster.show("The music stops in $text.") })
+            }
+            add(MenuItem("End of this song", Icons.Note) { timer.stopAfterSong(); app.toaster.show("The music stops after this song.") })
+        },
+        listOfNotNull(on?.let { "Stops" to if (it is Sleep.After) "In ${minutesText(minutesLeft(timer.left(it)))}" else "After this song" }),
+    )
 }
 
 /**

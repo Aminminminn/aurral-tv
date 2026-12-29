@@ -19,7 +19,9 @@ An unofficial app for [Aurral](https://github.com/lklynet/aurral) on Fire TV, Go
 | **Play/Pause** | On every page and in the background. With nothing in the queue, it carries on where you left off on any device |
 | **Fast forward / Rewind** | Next and previous song |
 | **Any button** on Now Playing | Shows the controls. The progress bar is to the right of Play/Pause; on it, **Left** and **Right** seek |
+| **OK** on the search field | Brings up keys to type with, and shows what they find beside them. **TV keyboard** among them opens the TV's own, for accents and for typing from a phone |
 | **OK** on a line of the lyrics | Jumps to it |
+| **More** on Now Playing | Everything about the song, and the **sleep timer** |
 
 ## Building
 

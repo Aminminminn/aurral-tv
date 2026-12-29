@@ -33,7 +33,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 6
-        versionName = "1.1.2"
+        versionName = "1.2.0"
 
         // Where the app looks for updates. A measuring build can be pointed at a pretend GitHub, to try updating itself.
         val pretend = providers.gradleProperty("updateFrom").orNull?.takeIf { providers.gradleProperty("walk").isPresent }
@@ -139,6 +139,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)

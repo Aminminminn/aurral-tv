@@ -271,6 +271,7 @@ internal val HOME_SECTIONS = linkedMapOf(
     "recentlyAdded" to "Recently added",
     "madeForYou" to "Made for you",
     "playlists" to "Playlists to explore",
+    "recentReleases" to "New releases",
     "recommended" to "Recommended for you",
     "globalTop" to "Popular now",
 )

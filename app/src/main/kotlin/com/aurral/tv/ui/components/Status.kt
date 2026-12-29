@@ -1,5 +1,6 @@
 package com.aurral.tv.ui.components
 
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -128,6 +130,30 @@ fun EmptyView(title: String, body: String? = null, modifier: Modifier = Modifier
     }
 }
 
+private val directions = mapOf(
+    Key.DirectionUp to FocusDirection.Up, Key.DirectionDown to FocusDirection.Down,
+    Key.DirectionLeft to FocusDirection.Left, Key.DirectionRight to FocusDirection.Right,
+)
+
+/** The TV's own keyboard, for one [TextInput]. */
+@Stable
+class TvKeyboard {
+    /** The field it types in. */
+    val field = FocusRequester()
+
+    /**
+     * Set to open it. A field that doesn't open the keyboard on focus has no
+     * connection to it either, so asking to show it does nothing; saying that
+     * it does open it connects them.
+     */
+    internal var asked by mutableStateOf(false)
+
+    /** Goes to the field and opens the keyboard on it. */
+    fun open() {
+        if (runCatching { field.requestFocus() }.getOrDefault(false)) asked = true
+    }
+}
+
 /**
  * A text field that reads well from across the room and shows focus clearly.
  * Passwords are masked, showing the last character typed for a moment.
@@ -148,12 +174,14 @@ fun TextInput(
     keyboardOnFocus: Boolean = false,
     focusKey: String? = null,
     primary: Boolean = false,
+    /** What OK does in place of opening the TV's keyboard, which [tvKeyboard] can still open. */
+    onPress: (() -> Unit)? = null,
+    tvKeyboard: TvKeyboard = remember { TvKeyboard() },
 ) {
     var focused by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
-    // Set by OK. A field that doesn't open the keyboard on focus has no connection to it
-    // either, so asking to show it does nothing; saying that it does open it connects them.
-    var asked by remember { mutableStateOf(false) }
+    val press by rememberUpdatedState(onPress)
+    val focusManager = LocalFocusManager.current
     val softKeyboard = LocalSoftwareKeyboardController.current
     if (focusKey == null) LogFocus("field:$placeholder", focused)
     // The field keeps its own text state; callers keep a plain String.
@@ -185,13 +213,28 @@ fun TextInput(
     }
 
     val fieldModifier = modifier
+        .focusRequester(tvKeyboard.field)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .then(if (focusKey != null) Modifier.rememberFocus(focusKey, primary) else Modifier)
-        .onFocusChanged { focused = it.isFocused; pressed = false; if (!it.isFocused) asked = false }
+        .onFocusChanged { focused = it.isFocused; pressed = false; if (!it.isFocused) tvKeyboard.asked = false }
         .onPreviewKeyEvent { event ->
+            // A field typed in from elsewhere has no use for its cursor, which would take these keys first.
+            val way = directions[event.key]
+            if (press != null && way != null) {
+                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(way)
+                return@onPreviewKeyEvent true
+            }
             if (!event.isSelectKey()) return@onPreviewKeyEvent false
             if (event.type == KeyEventType.KeyDown) pressed = true
-            else if (pressed) { pressed = false; if (asked || keyboardOnFocus) softKeyboard?.show() else asked = true }
+            else if (pressed) {
+                pressed = false
+                val instead = press
+                when {
+                    instead != null -> instead()
+                    tvKeyboard.asked || keyboardOnFocus -> softKeyboard?.show()
+                    else -> tvKeyboard.asked = true
+                }
+            }
             true
         }
         .clearOfKeyboard()
@@ -201,7 +244,7 @@ fun TextInput(
         keyboardType = if (password) KeyboardType.Password else keyboardType,
         imeAction = imeAction,
         autoCorrectEnabled = false,
-        showKeyboardOnFocus = keyboardOnFocus || asked,
+        showKeyboardOnFocus = keyboardOnFocus || tvKeyboard.asked,
     )
     val decorator = TextFieldDecorator { inner ->
         Row(

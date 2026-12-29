@@ -44,6 +44,24 @@ class AppStoreTest {
         assertTrue(store.libraryFilter("songs").favorites)
     }
 
+    @Test fun `recent searches are each user's own, the last one first and none twice`() {
+        val store = AppStore(prefs)
+        store.saveSession(ana)
+        for (name in listOf("Drake", "The Pillows", " drake ", "", "Beyoncé")) store.addRecentSearch(name)
+        assertEquals(listOf("Beyoncé", "drake", "The Pillows"), store.recentSearches.value)
+        assertEquals(store.recentSearches.value, AppStore(prefs).recentSearches.value)
+
+        store.saveSession(ben)
+        assertEquals(emptyList<String>(), store.recentSearches.value)
+        for (n in 1..20) store.addRecentSearch("Song $n")
+        assertEquals((20 downTo 13).map { "Song $it" }, store.recentSearches.value)
+        store.clearRecentSearches()
+        assertEquals(emptyList<String>(), store.recentSearches.value)
+
+        store.saveSession(ana)
+        assertEquals(3, store.recentSearches.value.size)
+    }
+
     @Test fun `what the saved queue came from is kept for each user`() {
         AppStore(prefs).apply {
             saveSession(ana)

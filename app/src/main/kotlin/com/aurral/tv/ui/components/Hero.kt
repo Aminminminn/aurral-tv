@@ -172,8 +172,8 @@ fun BoxScope.HeroArt(info: HeroInfo?, strength: Float = 1f, soft: Boolean = fals
 /** How much of what is cut off a square picture comes off its top: with a cover, a little less than half. */
 private const val COVER_TOP = 0.4f
 
-/** Of an artist's photo hardly any, or it would be the face. */
-internal const val FACE_TOP = 0.1f
+/** Of an artist's photo nothing: many end just above the eyes. */
+internal const val FACE_TOP = 0f
 
 private suspend fun heroPicture(context: Context, url: String, art: IntSize, top: Float): ImageBitmap? {
     val request = ImageRequest.Builder(context).data(url)

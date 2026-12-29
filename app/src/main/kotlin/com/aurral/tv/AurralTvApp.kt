@@ -28,6 +28,7 @@ import com.aurral.tv.data.PlaylistCovers
 import com.aurral.tv.data.Updater
 import com.aurral.tv.data.QueryCache
 import com.aurral.tv.playback.QueueOrder
+import com.aurral.tv.playback.SleepTimer
 import com.aurral.tv.ui.components.Toaster
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,9 @@ class AurralTvApp : Application(), SingletonImageLoader.Factory {
 
     /** The order the queue had before it was shuffled, for the screen and for remote players alike. */
     val queueOrder = QueueOrder()
+
+    /** Stops the music by itself, once set to. */
+    val sleepTimer = SleepTimer()
 
     /** What the player last handed to Android, such as `16-bit · 44.1 kHz`, for a song's About. */
     @Volatile var audioOutput: String? = null

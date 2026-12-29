@@ -24,6 +24,7 @@ import com.aurral.tv.core.LibrarySource
 import com.aurral.tv.core.Track
 import com.aurral.tv.core.artistImagePath
 import com.aurral.tv.core.deviceLabel
+import com.aurral.tv.core.NewRelease
 import com.aurral.tv.core.normalizeDiscoverLayout
 import com.aurral.tv.core.toTrack
 import com.aurral.tv.data.friendly
@@ -74,17 +75,20 @@ fun HomeScreen() {
     // Daily mixes also come with the full Browse shelf; Made for you shows both.
     val forYou = query("browse/shelf", staleMs = 10 * 60_000) { it.browseShelf() }
     val discover = query("discover", staleMs = 10 * 60_000) { it.discover() }
-    val playlists = query("playlists") { api -> if (session.user?.canOpenPlaylists == false) null else api.playlists() }
-    val browse = query("browse/featured", staleMs = 60 * 60_000) { it.browseShelf(featured = true) }
     // The account's Discover layout, shared with the web app and Pocket, orders
     // and hides the rows that come from it.
     val layout = query("discover-layout", staleMs = 5 * 60_000) { it.discoverLayout() }
     val sections = (layout.data ?: normalizeDiscoverLayout(null)).filter { it.enabled }.map { it.id }
-
+    // Only for those who have the row on: the server puts the list together anew each time.
+    val releases = query(if ("recentReleases" in sections) "albums/releases" else "releases/off", staleMs = 30 * 60_000) { api ->
+        if ("recentReleases" in sections) api.newReleases() else emptyList()
+    }
+    val playlists = query("playlists") { api -> if (session.user?.canOpenPlaylists == false) null else api.playlists() }
+    val browse = query("browse/featured", staleMs = 60 * 60_000) { it.browseShelf(featured = true) }
     // Both of the Library's own rows failing means the server is out of reach,
     // rather than one row having a bad day. Home tries again by itself.
     val problem = played.error?.takeIf { added.error != null }
-    fun retry() = listOf(savedQueue, played, added, madeForYou, forYou, discover, playlists, browse, layout).forEach { it.refresh() }
+    fun retry() = listOf(savedQueue, played, added, madeForYou, forYou, discover, playlists, browse, layout, releases).forEach { it.refresh() }
     LaunchedEffect(problem != null) {
         while (problem != null) {
             delay(15_000)
@@ -206,6 +210,7 @@ fun HomeScreen() {
                                 yours(this)
                             }
                             "playlists" -> playlistShelf("browse", "Playlists to explore", browse.data?.forYou?.filterNot { "${it.provider}:${it.id}" in mixKeys })
+                            "recentReleases" -> releaseShelf("new", "New releases", releases.data)
                             "recommended" -> artistShelf("rec", "Recommended for you", discover.data?.recommendations) { artist -> artist.sourceArtist?.let { "Like $it" } }
                             "globalTop" -> artistShelf("pop", "Popular now", discover.data?.globalTop) { null }
                         }
@@ -283,6 +288,14 @@ private fun LazyListScope.albumShelf(key: String, title: String, albums: List<Li
     if (albums.isNullOrEmpty()) return
     item(key, "shelf") {
         Shelf(title) { items(albums, key = { it.id }) { album -> AlbumCard(album, "$key:${album.id}") } }
+    }
+}
+
+private fun LazyListScope.releaseShelf(key: String, title: String, releases: List<NewRelease>?) {
+    val known = releases.orEmpty().distinctBy { it.releaseGroupMbid }
+    if (known.isEmpty()) return
+    item(key, "shelf") {
+        Shelf(title) { items(known, key = { it.releaseGroupMbid }) { NewReleaseCard(it, "$key:${it.releaseGroupMbid}") } }
     }
 }
 
