@@ -141,7 +141,7 @@ The fix is hjman65's, from Aurral TV 0.6.7. Tried on the Fire Stick on 28 Decemb
 
 179 tests, 0 failed, 0 skipped, with `LiveServerTest` against the test server.
 
-## Sharper pictures (1.1.2)
+## Sharper pictures (1.2.0)
 
 Found on 28 December 2026 by going through every page of 1.1.1 on the Fire Stick with a real Library, on a server at 3.5.3-nightly. Enlarging a picture leaves a regular trace in its pixels, from which the width it had can be worked out of a screenshot.
 
@@ -163,7 +163,7 @@ The app now shows what the server gives, and if that is too small looks for the 
 | Covers from two sources | | 11 that are the same score 0.95 to 1.00. Three other editions score 0.66 or less, and 210 pairs of different covers at most 0.56. The limit is 0.90 |
 | The same art, but cut or colored differently | | Stays small: one that isn't square in one source scores 0.78, and one is much greener in the Library than in the catalogue |
 
-An artist's photo is also cropped nearer its top, as faces were cut off, and the tilted covers in Search have smooth edges.
+Nothing is cut off the top of an artist's photo any more, as many end just above the eyes, and the tilted covers in Search have smooth edges.
 
 Then on the Fire Stick itself, with a copy of the app beside the installed one, on the test server:
 
@@ -178,3 +178,28 @@ Then on the Fire Stick itself, with a copy of the app beside the installed one, 
 | 450 random keys | No crash, and focus was never lost |
 
 Some pictures stay blurry: Drake's photo is blurry itself, and the catalogue has nothing larger for some albums, or a different cover.
+
+## Search as you type, sleep timer, new releases (1.2.0)
+
+29 December 2026, on the Fire Stick, with a copy of the app beside the installed one, on the test server and with no sound. Twenty-four real artists were added to that server's Library as test tones, so that new releases and photos are real.
+
+| Check | Result |
+| --- | --- |
+| OK on the search field | The keys show, with focus on them. Results follow the letters typed |
+| Right from the keys, and back | To the first result, or the one left before; back to the key left |
+| `mariah cary` | "Mariah Carey – Did you mean this?" first. Pressing it searches for it |
+| `radiohed`, who isn't in the Library | Offers Radiohead |
+| 18 misspelled artists, against the catalogue's recorded answers | All 18 lead to the right one |
+| TV keyboard | Fire OS's opens, with its code for typing from a phone |
+| Recent searches | On Search when it opens, and beside the keys before anything is typed |
+| New releases on Home | Six albums, with covers and dates. Opening one and Back returns to it |
+| End of this song, crossfade off | The song ends, the music is paused and the next song waits at 0:00 |
+| End of this song, 5 s crossfade | The same: that song isn't faded into the next |
+| 15 minutes, with the app out of sight | Set at 16:02:32, paused at 16:17:32, with the screensaver on by then. The fade over the last 8 seconds is only checked by a test, as the player was muted |
+| Mariah Carey's page | The eyes show. 4% off the top was enough to cut them |
+| Late frames along 20 pictures on Home | 30 of 913; 42 for 1.1.1 |
+| Memory over 52 more pictures | Levels off: 69 MB for the pictures, 129 to 154 MB in all. More than 1.1.1, as pictures are larger |
+| 450 random keys, and 60 among the keys to type with | No crash, and focus was never lost |
+| Tests | 209, and lint |
+
+"Did you mean" compares with what the server finds for parts of a name, so it can't offer everything. It works best for artists.
