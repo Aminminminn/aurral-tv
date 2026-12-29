@@ -302,7 +302,7 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
                 if (isStale(command.revision)) return ConnectOutcome.STALE
                 val index = entryIds.indexOf(command.entryId)
                 // The playing song stays, as in Aurral's other players: skip it instead.
-                if (index >= 0 && index != player.currentMediaItemIndex) player.removeMediaItem(index)
+                if (index >= 0 && index != player.currentMediaItemIndex) app.queueOrder.remove(player, index)
             }
             "reorder_upcoming" -> {
                 if (isStale(command.revision)) return ConnectOutcome.STALE
@@ -416,9 +416,8 @@ class RemotePlayback(private val app: AurralTvApp, private var player: ExoPlayer
     /** Clears what's still to come, but for what Autoplay added. */
     private fun clearUpcoming(command: ConnectCommand): ConnectOutcome {
         if (isStale(command.revision)) return ConnectOutcome.STALE
-        val upcoming = upcoming()
-        player.replaceUpcoming(upcoming.filter(MediaItems::isFromRadio))
-        return undoable { player.replaceUpcoming(upcoming) }
+        val putBack = app.queueOrder.clearUpcoming(player, keep = MediaItems::isFromRadio)
+        return undoable { putBack(player) }
     }
 
     private fun undoable(run: () -> Unit): ConnectOutcome {

@@ -137,6 +137,7 @@ dependencies {
     constraints { implementation(libs.guava) }
 
     testImplementation(libs.junit)
+    testImplementation(libs.media3.test.utils)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)

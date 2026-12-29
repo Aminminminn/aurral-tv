@@ -214,3 +214,15 @@ A review of all of it then found 13 faults, which were corrected before the rele
 | Tests | 223, and lint |
 
 "Did you mean" compares with what the server finds for parts of a name, so it can't offer everything. It works best for artists.
+
+## Removed songs that came back (after 1.2.0)
+
+A listener queued a song from a phone, removed it, and it still played next. 29 December 2026, on the PC only: the app's own queue code with real players, and a pretend phone working them as Aurral Pocket does.
+
+| Check | Result |
+| --- | --- |
+| 672 removals of a queued song, from 13 s to 0.05 s before the playing one ends, with 0, 3, 5 and 12 s of crossfade | It never played |
+| 300 sessions of 60 random requests from a phone, before the fix | A removed or cleared song came back in 26 |
+| The same 300 sessions with the fix | In none |
+
+Two causes. Shuffling a list from the Library puts its songs aside, and turning shuffle off brought them all back, removed ones too. And Autoplay could pick a removed song again. A song now stays out of the queue it was removed from, until the listener adds it again.

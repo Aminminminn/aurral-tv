@@ -6,6 +6,7 @@ import com.aurral.tv.core.LibrarySource
 import com.aurral.tv.core.Track
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,27 @@ class QueueOrderTest {
         assertEquals(listOf(4) + (101..130), queue())
         order.setShuffled(player, false)
         assertEquals((1..10).toList(), queue())
+    }
+
+    @Test fun `a song taken out while shuffled is gone from the list as well, also one that was drawn`() {
+        order.play(player, songs(1..10), null, 0, paused = true, source = LibrarySource())
+        order.setShuffled(player, true)
+        order.remove(player, queue().indexOf(3))
+        // Song 5 is drawn as an entry of its own, besides the one the list has.
+        order.drawFrom(player, songs(101..103) + songs(5..5))
+        order.remove(player, queue().indexOf(5))
+        assertEquals(listOf(1, 101, 102, 103), queue())
+        order.setShuffled(player, false)
+        assertEquals(listOf(1, 2, 4, 6, 7, 8, 9, 10), queue())
+    }
+
+    @Test fun `another queue may have the song again`() {
+        val taken = MediaItems.track(songs(2..2).single())!!
+        order.play(player, songs(1..3), null, 0, paused = true)
+        order.remove(player, 1)
+        assertTrue(order.wasRemoved(taken))
+        order.play(player, songs(1..3), null, 0, paused = true)
+        assertFalse(order.wasRemoved(taken))
     }
 
     @Test fun `songs from nowhere in particular stay as they are`() {

@@ -244,7 +244,7 @@ class PlayerController(private val context: Context) : Player.Listener {
 
     fun removeAt(queueIndex: Int) {
         val c = take() ?: return
-        if (queueIndex in 0 until c.mediaItemCount && queueIndex != c.currentMediaItemIndex) c.removeMediaItem(queueIndex)
+        if (queueIndex in 0 until c.mediaItemCount && queueIndex != c.currentMediaItemIndex) context.aurralApp.queueOrder.remove(c, queueIndex)
     }
 
     /** Moves an entry still to come to [to], which stays after the current song. */
@@ -256,7 +256,7 @@ class PlayerController(private val context: Context) : Player.Listener {
 
     /** Takes out everything after the current song, which plays on. */
     fun clearUpcoming() {
-        take()?.replaceUpcoming(emptyList())
+        take()?.let { context.aurralApp.queueOrder.clearUpcoming(it) }
     }
 
     fun stop() {

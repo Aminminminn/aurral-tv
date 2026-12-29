@@ -156,13 +156,16 @@ class PlaybackReporter(private val app: AurralTvApp, private var player: ExoPlay
         val played = tracks.take(player.currentMediaItemIndex + 1)
         val seeds = played.mapNotNull { it.libraryTrackId }.takeLast(5)
         if (seeds.isEmpty()) return
-        val exclude = tracks.mapNotNull { it.libraryTrackId }
+        // Those the listener took out aren't wanted back.
+        val exclude = tracks.mapNotNull { it.libraryTrackId } + app.queueOrder.removedLibraryIds
         extending = true
         app.scope.launch {
             try {
                 val more = api.radio(trackIds = seeds, exclude = exclude, limit = 20)
                 val options = MediaItems.options(app)
-                val items = more.map { MediaItems.build(it.toTrack(), api, options, fromRadio = true) }
+                // One may have been taken out while Aurral was choosing.
+                val items = more.map { it.toTrack() }.filterNot(app.queueOrder::wasRemoved)
+                    .map { MediaItems.build(it, api, options, fromRadio = true) }
                 // Meanwhile the queue may have been cleared for another user, or grown on its own.
                 val left = player.mediaItemCount - 1 - player.currentMediaItemIndex
                 if (items.isNotEmpty() && player.mediaItemCount > 0 && left <= 1 && app.api.value === api) {

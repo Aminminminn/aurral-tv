@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.aurral.tv.AurralTvApp
 import com.aurral.tv.core.LibrarySource
+import com.aurral.tv.core.Track
 import com.aurral.tv.core.toTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -39,6 +40,8 @@ class QueueOrder {
     private var skipped: Set<String> = emptySet()
     /** The ones of those a shuffle has mixed in, in order. */
     private var mixedIn: List<MediaItem> = emptyList()
+    /** The songs taken out of this queue one by one, by key, with their Library ids. */
+    private val removed = LinkedHashMap<String, String?>()
 
     /**
      * Replaces the queue with [items], or with [shuffledItems], the same ones
@@ -70,6 +73,49 @@ class QueueOrder {
         aside = emptyList()
         skipped = if (shuffled) emptySet() else items.take(start).mapTo(HashSet(), MediaItems::entryId)
         mixedIn = emptyList()
+        removed.clear()
+    }
+
+    /**
+     * Takes the entry at [index] out for good: shuffle, as it goes off, and Autoplay
+     * don't bring its song back by themselves.
+     */
+    fun remove(player: Player, index: Int) {
+        val item = player.getMediaItemAt(index)
+        val id = MediaItems.entryId(item)
+        val song = MediaItems.track(item)
+        if (song != null) removed[song.key] = song.libraryTrackId
+        // One drawn from the Library may be in the list put aside as well, as an entry of its own.
+        val isIt = { other: MediaItem -> MediaItems.entryId(other) == id || (id in drawn && MediaItems.track(other)?.key == song?.key) }
+        aside = aside.filterNot(isIt)
+        mixedIn = mixedIn.filterNot(isIt)
+        player.removeMediaItem(index)
+    }
+
+    /** Whether [song] was taken out of this queue. The listener can still queue it again. */
+    fun wasRemoved(song: Track): Boolean = song.key in removed
+
+    /** The Library ids of the songs taken out, for Aurral to leave them out of what it picks. */
+    val removedLibraryIds: List<String> get() = removed.values.filterNotNull()
+
+    /**
+     * Takes out what is still to come but for what [keep] names, and what shuffle had put aside
+     * with it. The list the queue came from is done with too, or shuffle would refill the queue
+     * from it. Returns what puts it all back.
+     */
+    fun clearUpcoming(player: Player, keep: (MediaItem) -> Boolean = { false }): (Player) -> Unit {
+        val upcoming = player.items().drop(player.currentMediaItemIndex + 1)
+        val before = Triple(source, aside, mixedIn)
+        source = null
+        aside = aside.filter(keep)
+        mixedIn = emptyList()
+        player.replaceUpcoming(upcoming.filter(keep))
+        return { now ->
+            source = before.first
+            aside = before.second
+            mixedIn = before.third
+            now.replaceUpcoming(upcoming)
+        }
     }
 
     /**
@@ -154,6 +200,7 @@ class QueueOrder {
         aside = emptyList()
         skipped = emptySet()
         mixedIn = emptyList()
+        removed.clear()
     }
 
     private fun orderOf(items: List<MediaItem>): Map<String, Int> =
@@ -188,7 +235,7 @@ fun AurralTvApp.drawFromSource(player: () -> Player?) {
         if (order.source !== source || this@drawFromSource.api.value !== api) return@launch
         val heard = now.items().take(now.currentMediaItemIndex + 1).mapNotNullTo(HashSet()) { MediaItems.track(it)?.key }
         val options = MediaItems.options(this@drawFromSource)
-        order.drawFrom(now, songs.filter { it.isPlayable && it.key !in heard }.map { MediaItems.build(it, api, options) })
+        order.drawFrom(now, songs.filter { it.isPlayable && it.key !in heard && !order.wasRemoved(it) }.map { MediaItems.build(it, api, options) })
     }
 }
 
